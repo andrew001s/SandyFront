@@ -79,7 +79,7 @@ self.onmessage = async ({ data }) => {
 			const { FilesetResolver, FaceLandmarker } = await import(
 				`${MEDIAPIPE_BASE}/vision_bundle.mjs`
 			);
-			const fileset = await FilesetResolver.forVisionTasks(`${MEDIAPIPE_BASE}/wasm`);
+			const fileset = await FilesetResolver.forVisionTasks(`${MEDIAPIPE_BASE}/wasm`, true);
 			const options = {
 				baseOptions: { modelAssetPath: MODEL_URL },
 				runningMode: 'VIDEO',
