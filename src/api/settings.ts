@@ -10,6 +10,8 @@ import type { PersonaProfile } from '@/lib/persona-profile';
  */
 export const TTS_PROVIDER = 'fish_audio';
 
+export type SavedChatWidget = { id: string; name: string; design: string; accentColor: string };
+
 export type SettingsPayload = {
 	twitch_channel?: string;
 	twitch_client_id?: string;
@@ -43,6 +45,7 @@ export type SettingsPayload = {
 	expression_intensities?: Record<string, number>;
 	automatic_reaction_mappings?: Record<string, string>;
 	automatic_reaction_scope?: 'pngtuber' | 'live2d' | 'vrm' | 'vtubestudio';
+	chat_widgets?: SavedChatWidget[];
 };
 
 /**
