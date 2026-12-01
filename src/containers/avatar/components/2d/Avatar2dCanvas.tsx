@@ -10,6 +10,8 @@ import { Avatar2dLipSyncPanel } from '@/containers/avatar/components/2d/Avatar2d
 import { Avatar2dSettingsPanel } from '@/containers/avatar/components/2d/Avatar2dSettingsPanel';
 import { Live2dExpressionsPanel } from '@/containers/avatar/components/2d/Live2dExpressionsPanel';
 import { Live2dRenderer } from '@/containers/avatar/components/2d/Live2dRenderer';
+import { LivlivExpressionsPanel } from '@/containers/avatar/components/2d/LivlivExpressionsPanel';
+import { LivlivRenderer } from '@/containers/avatar/components/2d/LivlivRenderer';
 import { PngTuberRenderer } from '@/containers/avatar/components/2d/PngTuberRenderer';
 import {
 	type AutomaticReactionSelection,
@@ -61,6 +63,7 @@ export function Avatar2dCanvas({
 }: Props) {
 	const supportPurchase = useSupportPurchase();
 	const containerRef = useRef<HTMLDivElement | null>(null);
+	const modelFileInputRef = useRef<HTMLInputElement | null>(null);
 	const [state, setState] = useState<Avatar2dState>(avatar2dManager.getState());
 	const [activeTool, setActiveTool] = useState<StudioActiveTool>(null);
 	const [isFullscreen, setIsFullscreen] = useState(false);
@@ -71,6 +74,7 @@ export function Avatar2dCanvas({
 	const [isDragging, setIsDragging] = useState(false);
 	const currentMode = mode ?? state.mode;
 	const externalAvatar = Boolean(externalContent);
+	const isLivliv = currentMode === 'live2d' && state.live2d.modelFormat === 'livliv';
 	useEffect(() => {
 		if (mode && mode !== avatar2dManager.getState().mode) {
 			avatar2dManager.setMode(mode);
@@ -94,7 +98,7 @@ export function Avatar2dCanvas({
 		};
 	}, []);
 	useEffect(() => {
-		if (currentMode !== 'live2d' || externalAvatar) return;
+		if (currentMode !== 'live2d' || externalAvatar || state.live2d.modelFormat === 'livliv') return;
 		let cancelled = false;
 		void restoreSavedLive2dModel().catch((error) => {
 			if (!cancelled) console.error('No se pudo restaurar el modelo Live2D:', error);
@@ -102,7 +106,11 @@ export function Avatar2dCanvas({
 		return () => {
 			cancelled = true;
 		};
-	}, [currentMode, externalAvatar]);
+	}, [currentMode, externalAvatar, state.live2d.modelFormat]);
+	useEffect(() => {
+		if (currentMode !== 'live2d' || externalAvatar || state.live2d.modelFormat !== 'livliv') return;
+		void import('@/lib/avatar2d/livlivModel').then((module) => module.restoreSavedLivlivModel());
+	}, [currentMode, externalAvatar, state.live2d.modelFormat]);
 	const handleToggleFullscreen = async () => {
 		try {
 			const target = containerRef.current;
@@ -179,6 +187,21 @@ export function Avatar2dCanvas({
 					id: toastId,
 					description:
 						'Asegúrate de que el archivo .ZIP contenga un modelo Live2D con archivo .model3.json.',
+				});
+			}
+			return;
+		}
+		if (fileName.endsWith('.livliv')) {
+			const toastId = toast.loading(`Cargando modelo LivLiv: ${file.name}...`);
+			try {
+				const { stageLivlivFile } = await import('@/lib/avatar2d/livlivModel');
+				stageLivlivFile(file);
+				avatar2dManager.setLivlivModel(file.name.replace(/\.livliv$/i, ''));
+				window.dispatchEvent(new CustomEvent('sandy:livliv-load', { detail: file }));
+				toast.dismiss(toastId);
+			} catch (err) {
+				toast.error(err instanceof Error ? err.message : 'No se pudo guardar el modelo .livliv.', {
+					id: toastId,
 				});
 			}
 			return;
@@ -297,20 +320,46 @@ export function Avatar2dCanvas({
 				<div className='pointer-events-none absolute top-2 right-3 left-3 z-20 flex min-h-8 items-center justify-between gap-3 md:right-20'>
 					<div className='flex min-w-0 items-center gap-2 rounded-md bg-background/85 px-2 py-1'>
 						<span className='truncate font-medium text-foreground text-xs'>
-							{currentMode === 'pngtuber' ? 'PNGTuber' : 'Live2D'}
+							{currentMode === 'pngtuber'
+								? 'PNGTuber'
+								: state.live2d.modelFormat === 'livliv'
+									? 'LivLiv'
+									: 'Live2D'}
 						</span>
 						{isPlayingAudio && <span className='text-secondary text-xs'>Voz activa</span>}
 					</div>
-					<Button
-						variant='ghost'
-						size='sm'
-						onClick={copyOverlayUrl}
-						className='pointer-events-auto h-8 shrink-0 gap-1.5 bg-background/85 px-2 text-xs'
-						aria-label='Copiar enlace del overlay para OBS'
-					>
-						{copied ? <Check className='size-3.5' /> : <Copy className='size-3.5' />}
-						<span>Overlay OBS</span>
-					</Button>
+					<div className='pointer-events-auto flex gap-1'>
+						<input
+							ref={modelFileInputRef}
+							type='file'
+							accept='.zip,.livliv'
+							className='hidden'
+							onChange={(event) => {
+								const file = event.target.files?.[0];
+								if (file) void handleFileUpload(file);
+								event.target.value = '';
+							}}
+						/>
+						<Button
+							variant='ghost'
+							size='sm'
+							onClick={() => modelFileInputRef.current?.click()}
+							className='h-8 shrink-0 gap-1.5 bg-background/85 px-2 text-xs'
+						>
+							<Upload className='size-3.5' />
+							<span>Cargar modelo</span>
+						</Button>
+						<Button
+							variant='ghost'
+							size='sm'
+							onClick={copyOverlayUrl}
+							className='h-8 shrink-0 gap-1.5 bg-background/85 px-2 text-xs'
+							aria-label='Copiar enlace del overlay para OBS'
+						>
+							{copied ? <Check className='size-3.5' /> : <Copy className='size-3.5' />}
+							<span>Overlay OBS</span>
+						</Button>
+					</div>
 				</div>
 			)}
 			{/* Escenario 2D interactivo con Dock y Paneles */}
@@ -336,6 +385,11 @@ export function Avatar2dCanvas({
 							config={state.pngtuber}
 							onTransformChange={(transform) => avatar2dManager.setTransform(transform, 'pngtuber')}
 						/>
+					) : state.live2d.modelFormat === 'livliv' ? (
+						<LivlivRenderer
+							config={state.live2d}
+							onTransformChange={(transform) => avatar2dManager.setTransform(transform, 'live2d')}
+						/>
 					) : (
 						<Live2dRenderer
 							config={state.live2d}
@@ -346,6 +400,7 @@ export function Avatar2dCanvas({
 					{!externalAvatar && <SupportWatermark dockVisible={isHudVisible} />}
 					<StudioDock
 						serviceControlsOnly={externalAvatar}
+						showManualExpressions
 						mode={currentMode}
 						activeTool={activeTool}
 						onToggleTool={(tool) => setActiveTool(tool)}
@@ -377,7 +432,9 @@ export function Avatar2dCanvas({
 										</motion.div>
 									)}
 									{(activeTool === 'emotions' || activeTool === 'expressions') &&
-										(currentMode === 'live2d' ? (
+										(isLivliv ? (
+											<LivlivExpressionsPanel onClose={() => setActiveTool(null)} />
+										) : currentMode === 'live2d' ? (
 											<Live2dExpressionsPanel
 												onClose={() => setActiveTool(null)}
 												onOpenModelSelect={() => setActiveTool('model')}

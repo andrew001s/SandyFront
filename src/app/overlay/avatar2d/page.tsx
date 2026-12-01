@@ -1,6 +1,7 @@
 'use client';
 
 import { Live2dRenderer } from '@/containers/avatar/components/2d/Live2dRenderer';
+import { LivlivRenderer } from '@/containers/avatar/components/2d/LivlivRenderer';
 import { PngTuberRenderer } from '@/containers/avatar/components/2d/PngTuberRenderer';
 import { SupportWatermark } from '@/containers/avatar/components/common/SupportWatermark';
 import {
@@ -31,11 +32,11 @@ export default function Avatar2dOverlayPage() {
 	}, []);
 
 	useEffect(() => {
-		if (state?.mode !== 'live2d') return;
+		if (state?.mode !== 'live2d' || state.live2d.modelFormat === 'livliv') return;
 		void restoreSavedLive2dModel().catch((error) => {
 			console.error('No se pudo restaurar el modelo Live2D del overlay:', error);
 		});
-	}, [state?.mode]);
+	}, [state?.mode, state?.live2d.modelFormat]);
 
 	const renderBackgroundLayer = () => {
 		if (bgState.mode === 'preset' && bgState.presetId === 'checker') return null;
@@ -78,7 +79,9 @@ export default function Avatar2dOverlayPage() {
 	return (
 		<main className='@container fixed inset-0 m-0 h-screen w-screen overflow-hidden bg-transparent p-0'>
 			{renderBackgroundLayer()}
-			{state?.mode === 'live2d' ? (
+			{state?.mode === 'live2d' && state.live2d.modelFormat === 'livliv' ? (
+				<LivlivRenderer config={state.live2d} interactive={false} />
+			) : state?.mode === 'live2d' ? (
 				<Live2dRenderer config={state.live2d} interactive={false} />
 			) : state ? (
 				<PngTuberRenderer config={state.pngtuber} interactive={false} />

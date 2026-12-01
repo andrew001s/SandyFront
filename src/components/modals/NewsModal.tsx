@@ -2,14 +2,13 @@
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { KOFI_URL } from '@/lib/links';
-import { ArrowRight, Box, Coffee, ExternalLink, Settings, X } from 'lucide-react';
+import { ArrowRight, Box, X } from 'lucide-react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 
 export const SANDY_NEWS_STORAGE_KEY = 'sandy_news_last_seen_version';
-export const CURRENT_NEWS_VERSION = '0.2.7';
+export const CURRENT_NEWS_VERSION = '0.2.8';
 export const OPEN_NEWS_MODAL_EVENT = 'open-sandy-news-modal';
 
 export const openNewsModal = () => {
@@ -32,11 +31,6 @@ export function NewsModal() {
 			}
 		}
 	}, []);
-
-	const handleGoToSettings = useCallback(() => {
-		handleClose();
-		router.push('/settings?tab=ai');
-	}, [handleClose, router]);
 
 	const handleGoToAvatar = useCallback(() => {
 		handleClose();
@@ -87,8 +81,8 @@ export function NewsModal() {
 					</button>
 					<div className='relative h-44 w-full overflow-hidden sm:h-56'>
 						<Image
-							src='/news/sandy-plus-release-0.2.7.webp'
-							alt='Sandy con un café en su estudio nocturno, junto a pantallas de avatares conectadas entre nubes y estrellas'
+							src='/news/livliv-studio-banner.webp'
+							alt='Avatar 2D animado en un estudio de streaming con controles para moverlo y ajustar el zoom'
 							fill
 							priority
 							sizes='(max-width: 640px) 92vw, 460px'
@@ -101,33 +95,32 @@ export function NewsModal() {
 					<div className='-mt-5 relative mx-3 mb-3 rounded-[26px] bg-[#fbfbff] p-5 text-slate-800 sm:p-6'>
 						<div className='space-y-2 border-slate-200 border-b pb-4'>
 							<DialogTitle className='font-bold font-display text-slate-900 text-xl leading-tight sm:text-2xl'>
-								Sandy Plus llega al estudio
+								Más opciones para tu avatar 2D
 							</DialogTitle>
 							<DialogDescription className='text-slate-600 text-sm'>
-								Apoyo opcional, nuevas expresiones y mejoras para tus directos.
+								Carga modelos LivLiv y ajusta su posición desde el estudio.
 							</DialogDescription>
 						</div>
 						<ul className='my-4 space-y-4 text-slate-700 text-sm leading-relaxed'>
 							<li>
-								<p className='font-semibold text-slate-900'>Sandy Plus, en toda tu cuenta</p>
+								<p className='font-semibold text-slate-900'>Ahora también puedes usar LivLiv</p>
 								<p>
-									Un pago de US$3 retira la marca de apoyo en PNGTuber, Live2D, VRM y OBS. Abre
-									«Apoyar Sandy» para obtener Plus o canjear tu código.
+									Carga un archivo{' '}
+									<code className='rounded bg-slate-100 px-1 font-mono text-xs'>.livliv</code> para
+									usar el reproductor LivLiv. Los archivos{' '}
+									<code className='rounded bg-slate-100 px-1 font-mono text-xs'>.zip</code> siguen
+									cargándose con Live2D.
 								</p>
 							</li>
 							<li>
-								<p className='font-semibold text-slate-900'>Más control de tus expresiones</p>
+								<p className='font-semibold text-slate-900'>Mueve y acerca tu modelo</p>
 								<p>
-									Configura atajos con intensidad y reacciones automáticas para tus avatares. El
-									estudio VRM también incorpora ajustes de animación en reposo.
+									Arrástralo para cambiar su posición y usa la rueda del ratón para ajustar el zoom.
 								</p>
 							</li>
 							<li>
-								<p className='font-semibold text-slate-900'>Una configuración más clara</p>
-								<p>
-									Mejoramos la bienvenida, la selección de avatar y los controles del estudio, con
-									un panel dedicado a VTube Studio.
-								</p>
+								<p className='font-semibold text-slate-900'>Sincronizado con OBS</p>
+								<p>El modelo, la posición y la escala se reflejan en el overlay 2D.</p>
 							</li>
 						</ul>
 						<div className='flex flex-wrap gap-2'>
@@ -140,38 +133,14 @@ export function NewsModal() {
 								<span>Abrir estudio</span>
 								<ArrowRight aria-hidden className='size-4' />
 							</Button>
-							<button
-								type='button'
-								onClick={handleGoToSettings}
-								className='inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 font-semibold text-slate-700 text-sm hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-violet-600 focus-visible:outline-offset-2'
-							>
-								<Settings aria-hidden className='size-4' />
-								<span>Ajustes</span>
-							</button>
 						</div>
-						<div className='mt-4 border-slate-200 border-t pt-3 text-center'>
-							<p className='text-slate-600 text-xs leading-relaxed'>
-								Las funciones de Sandy siguen siendo gratuitas. Los aportes voluntarios no activan
-								Sandy Plus.
-							</p>
-							<a
-								href={KOFI_URL}
-								target='_blank'
-								rel='noopener noreferrer'
-								className='mt-1 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 font-medium text-slate-700 text-sm underline underline-offset-4 hover:text-violet-700 focus-visible:outline-2 focus-visible:outline-violet-600 focus-visible:outline-offset-2'
-							>
-								<Coffee aria-hidden className='size-4' />
-								Apoyar voluntariamente
-								<ExternalLink aria-hidden className='size-3.5' />
-							</a>
-							<button
-								type='button'
-								onClick={handleClose}
-								className='mt-1 min-h-11 w-full rounded-lg font-medium text-slate-600 text-sm hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-violet-600 focus-visible:outline-offset-2'
-							>
-								Entendido
-							</button>
-						</div>
+						<button
+							type='button'
+							onClick={handleClose}
+							className='mt-3 min-h-11 w-full rounded-lg font-medium text-slate-600 text-sm hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-violet-600 focus-visible:outline-offset-2'
+						>
+							Entendido
+						</button>
 					</div>
 				</div>
 			</DialogContent>
