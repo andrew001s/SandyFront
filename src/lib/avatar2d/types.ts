@@ -38,6 +38,10 @@ export interface Avatar2dFaceTracking {
 	smile: number;
 	mouthOpen: number;
 	vowel: number;
+	/** MediaPipe facial transformation matrix rotation, in radians. */
+	headRotation?: { pitch: number; yaw: number; roll: number };
+	/** Original MediaPipe blendshape channels, normalized to [0, 1]. */
+	blendshapes?: Record<string, number>;
 }
 
 export interface PngTuberConfig {

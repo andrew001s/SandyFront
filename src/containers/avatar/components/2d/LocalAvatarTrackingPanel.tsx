@@ -1,15 +1,14 @@
 'use client';
 
+import { Switch } from '@/components/ui/switch';
+import { FaceTrackingProcessor } from '@/lib/avatar/tracking/faceProcessor';
+import { trackingSourceRegistry } from '@/lib/avatar/tracking/sourceRegistry';
+import type { TrackingFrame, TrackingSourceStatus } from '@/lib/avatar/tracking/types';
 import { vrmManager } from '@/lib/avatar/vrmManager';
 import { avatar2dManager } from '@/lib/avatar2d/avatar2dManager';
 import type { Avatar2dFaceTracking } from '@/lib/avatar2d/types';
 import { Camera, Loader2, Mic, RotateCcw, ScanFace, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-
-type TrackingWorkerMessage =
-	| { type: 'ready' }
-	| { type: 'result'; frame: Avatar2dFaceTracking | null }
-	| { type: 'error'; message: string };
 
 type TrackingStatus = 'idle' | 'loading' | 'active' | 'no-face' | 'error';
 
@@ -42,28 +41,6 @@ function faceMouthToVrmVowels(mouthOpen: number, vowel: number) {
 	};
 }
 
-function smoothFrame(
-	previous: Avatar2dFaceTracking | null,
-	next: Avatar2dFaceTracking,
-): Avatar2dFaceTracking {
-	if (!previous) return next;
-	const alpha = 0.36;
-	return {
-		angleX: previous.angleX + (next.angleX - previous.angleX) * alpha,
-		angleY: previous.angleY + (next.angleY - previous.angleY) * alpha,
-		angleZ: previous.angleZ + (next.angleZ - previous.angleZ) * alpha,
-		eyeLOpen: previous.eyeLOpen + (next.eyeLOpen - previous.eyeLOpen) * 0.65,
-		eyeROpen: previous.eyeROpen + (next.eyeROpen - previous.eyeROpen) * 0.65,
-		eyeBallX: previous.eyeBallX + (next.eyeBallX - previous.eyeBallX) * alpha,
-		eyeBallY: previous.eyeBallY + (next.eyeBallY - previous.eyeBallY) * alpha,
-		browLY: previous.browLY + (next.browLY - previous.browLY) * alpha,
-		browRY: previous.browRY + (next.browRY - previous.browRY) * alpha,
-		smile: previous.smile + (next.smile - previous.smile) * alpha,
-		mouthOpen: previous.mouthOpen + (next.mouthOpen - previous.mouthOpen) * 0.65,
-		vowel: previous.vowel + (next.vowel - previous.vowel) * alpha,
-	};
-}
-
 export function LocalAvatarTrackingPanel({
 	onClose,
 	open,
@@ -75,17 +52,13 @@ export function LocalAvatarTrackingPanel({
 }) {
 	const videoRef = useRef<HTMLVideoElement | null>(null);
 	const cameraStreamRef = useRef<MediaStream | null>(null);
-	const cameraWorkerRef = useRef<Worker | null>(null);
+	const cameraSourceRef = useRef<ReturnType<typeof trackingSourceRegistry.create> | null>(null);
 	const cameraFrameRequestRef = useRef<number | null>(null);
-	const cameraPendingFrameRef = useRef(false);
-	const cameraReadyRef = useRef(false);
+	const enabledFeaturesRef = useRef({ pose: false, hands: false });
 	const lastVideoTimeRef = useRef(-1);
+	const faceProcessorRef = useRef(new FaceTrackingProcessor());
 	const faceFrameRef = useRef<Avatar2dFaceTracking | null>(null);
 	const rawFaceFrameRef = useRef<Avatar2dFaceTracking | null>(null);
-	const calibrationRef = useRef<Pick<
-		Avatar2dFaceTracking,
-		'angleX' | 'angleY' | 'angleZ' | 'eyeBallX' | 'eyeBallY'
-	> | null>(null);
 	const microphoneStreamRef = useRef<MediaStream | null>(null);
 	const microphoneContextRef = useRef<AudioContext | null>(null);
 	const microphoneAnalyserRef = useRef<AnalyserNode | null>(null);
@@ -96,6 +69,14 @@ export function LocalAvatarTrackingPanel({
 	const [microphoneActive, setMicrophoneActive] = useState(false);
 	const [microphoneLevel, setMicrophoneLevel] = useState(0);
 	const [error, setError] = useState<string | null>(null);
+	const [poseEnabled, setPoseEnabled] = useState(false);
+	const [handsEnabled, setHandsEnabled] = useState(false);
+	const [calibrating, setCalibrating] = useState(false);
+	const [calibrationProgress, setCalibrationProgress] = useState(0);
+	const [inferenceMs, setInferenceMs] = useState(0);
+	const [trackingDelegate, setTrackingDelegate] = useState('');
+	const [optionalErrors, setOptionalErrors] = useState<Record<string, string>>({});
+	const [sensitivity, setSensitivity] = useState(1);
 	const publishFaceFrame = useCallback(
 		(frame: Avatar2dFaceTracking | null) => {
 			if (target === 'vrm') vrmManager.setFaceTracking(frame);
@@ -122,23 +103,27 @@ export function LocalAvatarTrackingPanel({
 			cancelAnimationFrame(cameraFrameRequestRef.current);
 			cameraFrameRequestRef.current = null;
 		}
-		cameraWorkerRef.current?.terminate();
-		cameraWorkerRef.current = null;
+		void cameraSourceRef.current?.stop();
+		cameraSourceRef.current = null;
 		for (const track of cameraStreamRef.current?.getTracks() ?? []) track.stop();
 		cameraStreamRef.current = null;
-		cameraReadyRef.current = false;
-		cameraPendingFrameRef.current = false;
 		faceFrameRef.current = null;
 		rawFaceFrameRef.current = null;
-		calibrationRef.current = null;
+		faceProcessorRef.current.reset();
+		setCalibrationProgress(0);
+		setCalibrating(false);
 		if (videoRef.current) videoRef.current.srcObject = null;
 		publishFaceFrame(null);
+		if (target === 'vrm') {
+			vrmManager.setPoseTracking(null);
+			vrmManager.setHandTracking(null);
+		}
 		setCameraStatus('idle');
 		if (!microphoneActiveRef.current) {
 			publishMouth(0, 0);
 			publishSpeaking(false);
 		}
-	}, [publishFaceFrame, publishMouth, publishSpeaking]);
+	}, [publishFaceFrame, publishMouth, publishSpeaking, target]);
 
 	const stopMicrophone = useCallback(async () => {
 		if (microphoneFrameRequestRef.current !== null) {
@@ -164,7 +149,7 @@ export function LocalAvatarTrackingPanel({
 		() => () => {
 			if (cameraFrameRequestRef.current !== null)
 				cancelAnimationFrame(cameraFrameRequestRef.current);
-			cameraWorkerRef.current?.terminate();
+			void cameraSourceRef.current?.stop();
 			for (const track of cameraStreamRef.current?.getTracks() ?? []) track.stop();
 			if (microphoneFrameRequestRef.current !== null) {
 				cancelAnimationFrame(microphoneFrameRequestRef.current);
@@ -175,58 +160,56 @@ export function LocalAvatarTrackingPanel({
 			publishFaceFrame(null);
 			publishMouth(0, 0);
 			publishSpeaking(false);
+			if (target === 'vrm') {
+				vrmManager.setPoseTracking(null);
+				vrmManager.setHandTracking(null);
+			}
 		},
-		[publishFaceFrame, publishMouth, publishSpeaking],
+		[publishFaceFrame, publishMouth, publishSpeaking, target],
 	);
 
-	const handleWorkerMessage = useCallback(
-		(event: MessageEvent<TrackingWorkerMessage>) => {
-			const message = event.data;
-			if (message.type === 'ready') {
-				cameraReadyRef.current = true;
-				setCameraStatus('active');
-				return;
+	const handleTrackingFrame = useCallback(
+		(frame: TrackingFrame) => {
+			setInferenceMs(frame.inferenceMs);
+			if ('face' in frame) {
+				const incoming = frame.face ?? null;
+				rawFaceFrameRef.current = incoming;
+				if (!incoming) {
+					faceFrameRef.current = null;
+					publishFaceFrame(null);
+					setCameraStatus('no-face');
+					if (!microphoneActiveRef.current) publishMouth(0, 0);
+				} else {
+					const processed = faceProcessorRef.current.process(incoming, frame.timestamp);
+					faceFrameRef.current = processed;
+					publishFaceFrame(processed);
+					if (!microphoneActiveRef.current) {
+						publishMouth(processed.mouthOpen, processed.vowel);
+						publishSpeaking(processed.mouthOpen > 0.06);
+					}
+					setCameraStatus('active');
+				}
+				setCalibrationProgress(faceProcessorRef.current.calibrationProgress);
+				setCalibrating(faceProcessorRef.current.isCalibrating);
 			}
-			if (message.type === 'error') {
-				cameraPendingFrameRef.current = false;
-				stopCamera();
-				setError(message.message);
+			if (target === 'vrm' && 'pose' in frame) vrmManager.setPoseTracking(frame.pose ?? null);
+			if (target === 'vrm' && 'hands' in frame) vrmManager.setHandTracking(frame.hands ?? null);
+		},
+		[publishFaceFrame, publishMouth, publishSpeaking, target],
+	);
+	const handleSourceStatus = useCallback(
+		(status: TrackingSourceStatus) => {
+			if (status.type === 'error') {
+				void stopCamera();
+				setError(status.message ?? 'Falló el motor local de tracking.');
 				setCameraStatus('error');
 				return;
 			}
-			cameraPendingFrameRef.current = false;
-			const incoming = message.frame;
-			if (!incoming) {
-				faceFrameRef.current = null;
-				rawFaceFrameRef.current = null;
-				publishFaceFrame(null);
-				setCameraStatus('no-face');
-				if (!microphoneActiveRef.current) publishMouth(0, 0);
-				return;
-			}
-			rawFaceFrameRef.current = incoming;
-
-			const baseline = calibrationRef.current;
-			const calibrated = baseline
-				? {
-						...incoming,
-						angleX: incoming.angleX - baseline.angleX,
-						angleY: incoming.angleY - baseline.angleY,
-						angleZ: incoming.angleZ - baseline.angleZ,
-						eyeBallX: incoming.eyeBallX - baseline.eyeBallX,
-						eyeBallY: incoming.eyeBallY - baseline.eyeBallY,
-					}
-				: incoming;
-			const smoothed = smoothFrame(faceFrameRef.current, calibrated);
-			faceFrameRef.current = smoothed;
-			publishFaceFrame(smoothed);
-			if (!microphoneActiveRef.current) {
-				publishMouth(smoothed.mouthOpen, smoothed.vowel);
-				publishSpeaking(smoothed.mouthOpen > 0.06);
-			}
-			setCameraStatus('active');
+			setTrackingDelegate(status.features?.delegate ?? '');
+			setOptionalErrors(status.features?.errors ?? {});
+			if (status.type === 'ready') setCameraStatus('active');
 		},
-		[stopCamera, publishFaceFrame, publishMouth, publishSpeaking],
+		[stopCamera],
 	);
 
 	const startCamera = async () => {
@@ -245,19 +228,17 @@ export function LocalAvatarTrackingPanel({
 			videoRef.current.srcObject = stream;
 			await videoRef.current.play();
 
-			const worker = new Worker('/face-tracking.worker.js', { type: 'module' });
-			cameraWorkerRef.current = worker;
-			worker.onmessage = handleWorkerMessage;
-			worker.onerror = () => {
-				stopCamera();
-				setError('No se pudo cargar el motor local de seguimiento facial. Comprueba tu conexión.');
-				setCameraStatus('error');
-			};
-			worker.postMessage({ type: 'init' });
+			const source = trackingSourceRegistry.create('mediapipe-camera');
+			cameraSourceRef.current = source;
+			await source.start(handleTrackingFrame, handleSourceStatus, {
+				face: true,
+				...enabledFeaturesRef.current,
+			});
 
 			const capture = async () => {
 				const video = videoRef.current;
-				if (!video || !cameraReadyRef.current || cameraPendingFrameRef.current) return;
+				const activeSource = cameraSourceRef.current;
+				if (!video || !activeSource?.ready) return;
 				if (
 					video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
 					video.currentTime === lastVideoTimeRef.current
@@ -265,12 +246,11 @@ export function LocalAvatarTrackingPanel({
 					return;
 				}
 				lastVideoTimeRef.current = video.currentTime;
-				cameraPendingFrameRef.current = true;
 				try {
 					const bitmap = await createImageBitmap(video);
-					worker.postMessage({ type: 'frame', bitmap, timestamp: performance.now() }, [bitmap]);
+					if (!activeSource.process(bitmap, performance.now())) bitmap.close();
 				} catch {
-					cameraPendingFrameRef.current = false;
+					// Reintentar con el siguiente fotograma si createImageBitmap falla.
 				}
 			};
 			const frameLoop = () => {
@@ -338,18 +318,30 @@ export function LocalAvatarTrackingPanel({
 	};
 
 	const calibrateCenter = () => {
-		const frame = faceFrameRef.current;
 		const rawFrame = rawFaceFrameRef.current;
-		if (!frame || !rawFrame) return;
-		calibrationRef.current = {
-			angleX: rawFrame.angleX,
-			angleY: rawFrame.angleY,
-			angleZ: rawFrame.angleZ,
-			eyeBallX: rawFrame.eyeBallX,
-			eyeBallY: rawFrame.eyeBallY,
-		};
+		if (!rawFrame) return;
 		faceFrameRef.current = neutralFace;
-		publishFaceFrame(neutralFace);
+		faceProcessorRef.current.beginCalibration();
+		setCalibrationProgress(0);
+		setCalibrating(true);
+	};
+	const updateSensitivity = (value: number) => {
+		setSensitivity(value);
+		faceProcessorRef.current.setSensitivity(value);
+	};
+
+	const updateFeature = (feature: 'pose' | 'hands', enabled: boolean) => {
+		const next = { ...enabledFeaturesRef.current, [feature]: enabled };
+		enabledFeaturesRef.current = next;
+		if (feature === 'pose') setPoseEnabled(enabled);
+		else setHandsEnabled(enabled);
+		if (cameraSourceRef.current?.ready) {
+			cameraSourceRef.current.setFeatures({ face: true, ...next });
+			if (target === 'vrm' && !enabled) {
+				if (feature === 'pose') vrmManager.setPoseTracking(null);
+				else vrmManager.setHandTracking(null);
+			}
+		}
 	};
 
 	const cameraLabel =
@@ -437,13 +429,79 @@ export function LocalAvatarTrackingPanel({
 							onClick={calibrateCenter}
 							disabled={!faceFrameRef.current}
 							className='flex min-h-9 items-center justify-center gap-2 rounded-md border border-border px-3 font-medium text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40'
-							title='Tomar la posición actual como centro'
+							title='Promediar 30 fotogramas para centrar la cabeza'
 						>
 							<RotateCcw className='size-3.5' />
-							Centrar
+							{calibrating ? `${Math.round(calibrationProgress * 100)}%` : 'Centrar'}
 						</button>
 					</div>
+					<label className='block space-y-1.5 text-xs' htmlFor='tracking-sensitivity'>
+						<span className='flex items-center justify-between'>
+							<span>Sensibilidad de cabeza y mirada</span>
+							<output>{sensitivity.toFixed(1)}×</output>
+						</span>
+						<input
+							id='tracking-sensitivity'
+							type='range'
+							min={0.5}
+							max={2.5}
+							step={0.1}
+							value={sensitivity}
+							onChange={(event) => updateSensitivity(Number(event.currentTarget.value))}
+							className='w-full accent-primary'
+						/>
+					</label>
+					{trackingDelegate && (
+						<p className='text-[10px] text-muted-foreground'>
+							Procesamiento local {trackingDelegate}
+						</p>
+					)}
 				</section>
+
+				{target === 'vrm' && (
+					<section className='space-y-3 rounded-lg border border-border bg-background/60 p-3'>
+						<h3 className='font-medium text-sm'>Seguimiento adicional</h3>
+						<label
+							className='flex items-center justify-between gap-3 text-xs'
+							htmlFor='tracking-pose'
+						>
+							<span>
+								<span className='block font-medium'>Brazos</span>
+								<span className='text-muted-foreground'>15 análisis por segundo</span>
+							</span>
+							<Switch
+								id='tracking-pose'
+								checked={poseEnabled}
+								onCheckedChange={(value) => updateFeature('pose', value)}
+							/>
+						</label>
+						<label
+							className='flex items-center justify-between gap-3 text-xs'
+							htmlFor='tracking-hands'
+						>
+							<span>
+								<span className='block font-medium'>Dedos</span>
+								<span className='text-muted-foreground'>24 análisis por segundo</span>
+							</span>
+							<Switch
+								id='tracking-hands'
+								checked={handsEnabled}
+								onCheckedChange={(value) => updateFeature('hands', value)}
+							/>
+						</label>
+						{(optionalErrors.pose || optionalErrors.hands) && (
+							<output className='text-[11px] text-amber-600'>
+								{optionalErrors.pose && 'No se cargó el modelo corporal. '}
+								{optionalErrors.hands && 'No se cargó el modelo de manos.'}
+							</output>
+						)}
+						{cameraStatus === 'active' && inferenceMs > 0 && (
+							<p className='text-[10px] text-muted-foreground'>
+								Inferencia: {inferenceMs.toFixed(1)} ms por fotograma reciente
+							</p>
+						)}
+					</section>
+				)}
 
 				<section className='space-y-3 rounded-lg border border-border bg-background/60 p-3'>
 					<div className='flex items-center justify-between gap-2'>

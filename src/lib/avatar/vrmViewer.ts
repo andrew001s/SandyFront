@@ -1,6 +1,7 @@
 'use client';
 
 import { VRM_EMOTIONS } from '@/lib/avatar/constants';
+import type { TrackingHand, TrackingLandmark } from '@/lib/avatar/tracking/types';
 import type { Avatar2dFaceTracking } from '@/lib/avatar2d/types';
 import { type VRM, type VRMHumanBoneName, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import * as THREE from 'three';
@@ -53,9 +54,15 @@ export class VrmViewer {
 
 	private currentVrm: VRM | null = null;
 	private faceTracking: Avatar2dFaceTracking | null = null;
+	private poseTracking: TrackingLandmark[] | null = null;
+	private handTracking: TrackingHand[] | null = null;
+	private handRestRotations = new Map<VRMHumanBoneName, THREE.Quaternion>();
+	private handTrackingCurls = new Map<VRMHumanBoneName, number>();
 	private faceTrackingLookAtAutoUpdate: boolean | null = null;
 	private faceTrackingEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 	private faceTrackingDelta = new THREE.Quaternion();
+	private readonly handTrackingAxis = new THREE.Vector3(1, 0, 0);
+	private readonly armTrackingAxis = new THREE.Vector3(0, 0, 1);
 	private animationFrameId: number | null = null;
 	private isDisposed = false;
 	private idleSettings: VrmIdleSettings = { ...DEFAULT_VRM_IDLE_SETTINGS };
@@ -308,6 +315,7 @@ export class VrmViewer {
 				this.scene.add(vrm.scene);
 				if (this.slimeActive) this.setSlimeActive(true);
 				this.captureIdleRestPose();
+				this.captureHandRestPose();
 
 				// Aplicar inmediatamente la postura natural de descanso (eliminar Pose en T)
 				this.updateIdlePose(this.clock.getElapsedTime());
@@ -396,6 +404,57 @@ export class VrmViewer {
 					manager.setValue(name, value);
 				} catch {
 					// Ignorar expresiones que el modelo no declara.
+				}
+			}
+		}
+	}
+
+	public setPoseTracking(landmarks: TrackingLandmark[] | null): void {
+		this.poseTracking = landmarks;
+	}
+
+	public setHandTracking(hands: TrackingHand[] | null): void {
+		this.handTracking = hands;
+		this.handTrackingCurls.clear();
+		if (!hands) return;
+		const fingers = [
+			{ name: 'Thumb', start: 1, segments: 2 },
+			{ name: 'Index', start: 5, segments: 3 },
+			{ name: 'Middle', start: 9, segments: 3 },
+			{ name: 'Ring', start: 13, segments: 3 },
+			{ name: 'Little', start: 17, segments: 3 },
+		] as const;
+		const pointAngle = (a: TrackingLandmark, b: TrackingLandmark, c: TrackingLandmark) => {
+			const abx = a.x - b.x;
+			const aby = a.y - b.y;
+			const abz = a.z - b.z;
+			const cbx = c.x - b.x;
+			const cby = c.y - b.y;
+			const cbz = c.z - b.z;
+			const denominator = Math.hypot(abx, aby, abz) * Math.hypot(cbx, cby, cbz);
+			if (denominator < 1e-6) return Math.PI;
+			const dot = (abx * cbx + aby * cby + abz * cbz) / denominator;
+			return Math.acos(THREE.MathUtils.clamp(dot, -1, 1));
+		};
+		for (const hand of hands) {
+			for (const finger of fingers) {
+				for (let segment = 0; segment < finger.segments; segment += 1) {
+					const aIndex = finger.name === 'Thumb' ? segment + 1 : finger.start + segment - 1;
+					const bIndex = aIndex + 1;
+					const cIndex = bIndex + 1;
+					const a = hand.landmarks[aIndex];
+					const b = hand.landmarks[bIndex];
+					const c = hand.landmarks[cIndex];
+					if (!a || !b || !c) continue;
+					const curl = THREE.MathUtils.clamp(Math.PI - pointAngle(a, b, c), 0, 1.35);
+					const segmentName =
+						finger.name === 'Thumb'
+							? segment === 0
+								? 'Proximal'
+								: 'Distal'
+							: ['Proximal', 'Intermediate', 'Distal'][segment];
+					const bone = `${hand.side}${finger.name}${segmentName}` as VRMHumanBoneName;
+					this.handTrackingCurls.set(bone, curl);
 				}
 			}
 		}
@@ -1347,9 +1406,9 @@ export class VrmViewer {
 		const head = vrm.humanoid?.getNormalizedBoneNode('head');
 		if (head) {
 			this.faceTrackingEuler.set(
-				-frame.angleY * 0.38,
-				frame.angleX * 0.48,
-				frame.angleZ * 0.35,
+				THREE.MathUtils.clamp(frame.headRotation?.pitch ?? -frame.angleY * 0.38, -0.7, 0.7),
+				THREE.MathUtils.clamp(frame.headRotation?.yaw ?? frame.angleX * 0.48, -0.85, 0.85),
+				THREE.MathUtils.clamp(frame.headRotation?.roll ?? frame.angleZ * 0.35, -0.65, 0.65),
 				'YXZ',
 			);
 			this.faceTrackingDelta.setFromEuler(this.faceTrackingEuler);
@@ -1357,8 +1416,8 @@ export class VrmViewer {
 		}
 
 		if (vrm.lookAt) {
-			vrm.lookAt.yaw = frame.eyeBallX * 30;
-			vrm.lookAt.pitch = frame.eyeBallY * 20;
+			vrm.lookAt.yaw = THREE.MathUtils.clamp(frame.eyeBallX * 30, -30, 30);
+			vrm.lookAt.pitch = THREE.MathUtils.clamp(frame.eyeBallY * 20, -20, 20);
 		}
 
 		const expressions = vrm.expressionManager;
@@ -1372,6 +1431,9 @@ export class VrmViewer {
 				// Los modelos VRM pueden omitir expresiones opcionales.
 			}
 		};
+		for (const [name, value] of Object.entries(frame.blendshapes ?? {})) {
+			setIfAvailable(name, value);
+		}
 		const blinkLeft = 1 - frame.eyeLOpen;
 		const blinkRight = 1 - frame.eyeROpen;
 		setIfAvailable('blinkLeft', blinkLeft);
@@ -1381,9 +1443,83 @@ export class VrmViewer {
 			? this.activeEmotionIntensity
 			: 0;
 		setIfAvailable('happy', Math.max(frame.smile, manualHappy));
+		setIfAvailable(
+			'surprised',
+			Math.max((frame.browLY + frame.browRY) * 0.45, frame.mouthOpen * 0.55),
+		);
 		setIfAvailable('browInnerUp', (frame.browLY + frame.browRY) / 2);
 		setIfAvailable('browOuterUpLeft', frame.browLY);
 		setIfAvailable('browOuterUpRight', frame.browRY);
+	}
+
+	private captureHandRestPose(): void {
+		this.handRestRotations.clear();
+		const humanoid = this.currentVrm?.humanoid;
+		if (!humanoid) return;
+		for (const side of ['left', 'right'] as const) {
+			for (const finger of ['Thumb', 'Index', 'Middle', 'Ring', 'Little'] as const) {
+				for (const segment of ['Proximal', 'Intermediate', 'Distal'] as const) {
+					const bone = `${side}${finger}${segment}` as VRMHumanBoneName;
+					const node = humanoid.getNormalizedBoneNode(bone);
+					if (node) this.handRestRotations.set(bone, node.quaternion.clone());
+				}
+			}
+		}
+	}
+
+	private updatePoseTracking(): void {
+		const landmarks = this.poseTracking;
+		const humanoid = this.currentVrm?.humanoid;
+		if (!landmarks || !humanoid) return;
+		const armPairs = [
+			{ side: 'left' as const, shoulder: 11, elbow: 13, wrist: 15 },
+			{ side: 'right' as const, shoulder: 12, elbow: 14, wrist: 16 },
+		];
+		for (const arm of armPairs) {
+			const shoulder = landmarks[arm.shoulder];
+			const elbow = landmarks[arm.elbow];
+			const wrist = landmarks[arm.wrist];
+			if (!shoulder || !elbow || !wrist) continue;
+			if ((shoulder.visibility ?? 1) < 0.35 || (elbow.visibility ?? 1) < 0.35) continue;
+			const direction = (from: TrackingLandmark, to: TrackingLandmark) => {
+				const dx = (to.x - from.x) * (arm.side === 'left' ? -1 : 1);
+				return Math.atan2(-(to.y - from.y), dx);
+			};
+			const upper = THREE.MathUtils.clamp(direction(shoulder, elbow), -1.35, 1.35);
+			const lower = THREE.MathUtils.clamp(
+				direction(elbow, wrist) - direction(shoulder, elbow),
+				-1.5,
+				1.5,
+			);
+			const upperBone = humanoid.getNormalizedBoneNode(`${arm.side}UpperArm` as VRMHumanBoneName);
+			const lowerBone = humanoid.getNormalizedBoneNode(`${arm.side}LowerArm` as VRMHumanBoneName);
+			if (upperBone)
+				upperBone.quaternion.multiply(
+					this.faceTrackingDelta.setFromAxisAngle(this.armTrackingAxis, upper),
+				);
+			if (lowerBone)
+				lowerBone.quaternion.multiply(
+					this.faceTrackingDelta.setFromAxisAngle(this.armTrackingAxis, lower),
+				);
+		}
+	}
+
+	private updateHandTrackingPose(): void {
+		const humanoid = this.currentVrm?.humanoid;
+		if (!humanoid || this.handRestRotations.size === 0) return;
+		for (const [bone, rest] of this.handRestRotations) {
+			const node = humanoid.getNormalizedBoneNode(bone);
+			if (node) node.quaternion.copy(rest);
+		}
+		for (const [bone, curl] of this.handTrackingCurls) {
+			const node = humanoid.getNormalizedBoneNode(bone);
+			const rest = this.handRestRotations.get(bone);
+			if (node && rest) {
+				node.quaternion
+					.copy(rest)
+					.multiply(this.faceTrackingDelta.setFromAxisAngle(this.handTrackingAxis, curl));
+			}
+		}
 	}
 
 	private applyIdleRotation(
@@ -1416,6 +1552,8 @@ export class VrmViewer {
 			this.updateIdlePose(elapsed);
 			this.updateBonePoses();
 			this.updateBoneHitReactions(elapsed);
+			this.updatePoseTracking();
+			this.updateHandTrackingPose();
 			this.updateFaceTrackingPose();
 			this.currentVrm.update(delta);
 			this.updateBoneScales();

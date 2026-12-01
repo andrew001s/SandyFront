@@ -1,0 +1,158 @@
+import type { Avatar2dFaceTracking } from '@/lib/avatar2d/types';
+import { OneEuroFilter } from './oneEuroFilter';
+
+const FILTERED_FIELDS = [
+	'angleX',
+	'angleY',
+	'angleZ',
+	'eyeLOpen',
+	'eyeROpen',
+	'eyeBallX',
+	'eyeBallY',
+	'browLY',
+	'browRY',
+	'smile',
+	'mouthOpen',
+	'vowel',
+] as const satisfies readonly (keyof Avatar2dFaceTracking)[];
+
+/** Stabilizes normalized facial channels and supports a short neutral-pose calibration. */
+export class FaceTrackingProcessor {
+	private readonly filters = Object.fromEntries(
+		FILTERED_FIELDS.map((field) => [
+			field,
+			field === 'eyeLOpen' || field === 'eyeROpen'
+				? new OneEuroFilter(4, 0.05)
+				: field === 'mouthOpen'
+					? new OneEuroFilter(2.2, 0.045)
+					: new OneEuroFilter(),
+		]),
+	) as Record<(typeof FILTERED_FIELDS)[number], OneEuroFilter>;
+	private readonly rotationFilters = {
+		pitch: new OneEuroFilter(1.2, 0.035),
+		yaw: new OneEuroFilter(1.2, 0.035),
+		roll: new OneEuroFilter(1.2, 0.035),
+	};
+	private calibrationSamples: Avatar2dFaceTracking[] = [];
+	private calibrationComplete = false;
+	private calibration: Pick<
+		Avatar2dFaceTracking,
+		'angleX' | 'angleY' | 'angleZ' | 'eyeBallX' | 'eyeBallY' | 'headRotation'
+	> | null = null;
+	private sensitivity = 1;
+
+	public get isCalibrating(): boolean {
+		return this.calibrationSamples.length > 0 && this.calibrationSamples.length < 30;
+	}
+
+	public get calibrationProgress(): number {
+		return this.calibrationComplete ? 1 : this.calibrationSamples.length / 30;
+	}
+
+	public beginCalibration(): void {
+		this.calibrationSamples = [];
+		this.calibration = null;
+		this.calibrationComplete = false;
+		for (const filter of [...Object.values(this.filters), ...Object.values(this.rotationFilters)])
+			filter.reset();
+	}
+
+	public setSensitivity(value: number): void {
+		this.sensitivity = Math.max(0.5, Math.min(2.5, value));
+	}
+
+	public reset(): void {
+		this.calibrationSamples = [];
+		this.calibration = null;
+		this.calibrationComplete = false;
+		for (const filter of [...Object.values(this.filters), ...Object.values(this.rotationFilters)])
+			filter.reset();
+	}
+
+	public process(frame: Avatar2dFaceTracking, timestamp: number): Avatar2dFaceTracking {
+		if (this.calibrationSamples.length > 0 && this.calibrationSamples.length < 30) {
+			this.calibrationSamples.push(frame);
+			if (this.calibrationSamples.length === 30) this.finishCalibration();
+		}
+
+		const baseline = this.calibration;
+		const calibrated: Avatar2dFaceTracking = baseline
+			? {
+					...frame,
+					angleX: frame.angleX - baseline.angleX,
+					angleY: frame.angleY - baseline.angleY,
+					angleZ: frame.angleZ - baseline.angleZ,
+					eyeBallX: frame.eyeBallX - baseline.eyeBallX,
+					eyeBallY: frame.eyeBallY - baseline.eyeBallY,
+					headRotation:
+						frame.headRotation && baseline.headRotation
+							? {
+									pitch: frame.headRotation.pitch - baseline.headRotation.pitch,
+									yaw: frame.headRotation.yaw - baseline.headRotation.yaw,
+									roll: frame.headRotation.roll - baseline.headRotation.roll,
+								}
+							: frame.headRotation,
+				}
+			: frame;
+		calibrated.angleX *= this.sensitivity;
+		calibrated.angleY *= this.sensitivity;
+		calibrated.angleZ *= this.sensitivity;
+		calibrated.eyeBallX *= this.sensitivity;
+		calibrated.eyeBallY *= this.sensitivity;
+		if (calibrated.headRotation) {
+			calibrated.headRotation = {
+				pitch: calibrated.headRotation.pitch * this.sensitivity,
+				yaw: calibrated.headRotation.yaw * this.sensitivity,
+				roll: calibrated.headRotation.roll * this.sensitivity,
+			};
+		}
+
+		const result = { ...calibrated };
+		for (const field of FILTERED_FIELDS) {
+			result[field] = this.filters[field].filter(calibrated[field], timestamp);
+		}
+		if (result.headRotation) {
+			result.headRotation = {
+				pitch: this.rotationFilters.pitch.filter(result.headRotation.pitch, timestamp),
+				yaw: this.rotationFilters.yaw.filter(result.headRotation.yaw, timestamp),
+				roll: this.rotationFilters.roll.filter(result.headRotation.roll, timestamp),
+			};
+		}
+		return result;
+	}
+
+	private finishCalibration(): void {
+		const average = (selector: (frame: Avatar2dFaceTracking) => number) =>
+			this.calibrationSamples.reduce((sum, frame) => sum + selector(frame), 0) /
+			this.calibrationSamples.length;
+		const averageAngle = (selector: (frame: Avatar2dFaceTracking) => number) => {
+			const { sin, cos } = this.calibrationSamples.reduce(
+				(result, frame) => {
+					const value = selector(frame);
+					result.sin += Math.sin(value);
+					result.cos += Math.cos(value);
+					return result;
+				},
+				{ sin: 0, cos: 0 },
+			);
+			return Math.atan2(sin, cos);
+		};
+		const hasHeadRotation = this.calibrationSamples.every((frame) => frame.headRotation);
+		this.calibration = {
+			angleX: average((frame) => frame.angleX),
+			angleY: average((frame) => frame.angleY),
+			angleZ: average((frame) => frame.angleZ),
+			eyeBallX: average((frame) => frame.eyeBallX),
+			eyeBallY: average((frame) => frame.eyeBallY),
+			headRotation: hasHeadRotation
+				? {
+						pitch: averageAngle((frame) => frame.headRotation?.pitch ?? 0),
+						yaw: averageAngle((frame) => frame.headRotation?.yaw ?? 0),
+						roll: averageAngle((frame) => frame.headRotation?.roll ?? 0),
+					}
+				: undefined,
+		};
+		this.calibrationSamples = [];
+		this.calibrationComplete = true;
+	}
+}

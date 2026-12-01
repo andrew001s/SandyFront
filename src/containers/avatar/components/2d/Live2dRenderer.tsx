@@ -148,9 +148,11 @@ export function applyLive2dFaceTracking(
 ): void {
 	if (!coreModel?.setParameterValueById) return;
 	const values: Record<string, number> = {
-		ParamAngleX: frame.angleX * 30,
-		ParamAngleY: frame.angleY * 30,
-		ParamAngleZ: frame.angleZ * 30,
+		ParamAngleX: frame.headRotation ? (frame.headRotation.yaw * 180) / Math.PI : frame.angleX * 30,
+		ParamAngleY: frame.headRotation
+			? (-frame.headRotation.pitch * 180) / Math.PI
+			: frame.angleY * 30,
+		ParamAngleZ: frame.headRotation ? (frame.headRotation.roll * 180) / Math.PI : frame.angleZ * 30,
 		ParamEyeLOpen: frame.eyeLOpen,
 		ParamEyeROpen: frame.eyeROpen,
 		ParamEyeBallX: frame.eyeBallX,
@@ -158,6 +160,7 @@ export function applyLive2dFaceTracking(
 		ParamBrowLY: frame.browLY,
 		ParamBrowRY: frame.browRY,
 		ParamMouthForm: frame.smile * 2 - 1,
+		ParamMouthOpenY: frame.mouthOpen,
 	};
 	for (const [id, value] of Object.entries(values)) {
 		try {
