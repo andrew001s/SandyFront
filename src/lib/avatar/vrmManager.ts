@@ -29,10 +29,12 @@ import type {
 	VrmFallingEmote,
 	VrmViewer,
 } from '@/lib/avatar/vrmViewer';
+import type { Avatar2dFaceTracking } from '@/lib/avatar2d/types';
 import { bridgeOverlayChannel, sendOverlayTransfer } from '@/lib/overlayRealtime';
 import { expressionWeights, normalizeExpressionIntensity } from './expressionIntensities';
 export type VrmSyncMessage =
 	| { type: 'vowels'; vowels: { A?: number; I?: number; U?: number; E?: number; O?: number } }
+	| { type: 'faceTracking'; frame: Avatar2dFaceTracking | null }
 	| { type: 'emotion'; emotion: string; intensity: number }
 	| { type: 'emotionMix'; emotions: string[]; intensity: number; weights?: Record<string, number> }
 	| { type: 'idleSettings'; settings: VrmIdleSettings }
@@ -78,6 +80,7 @@ export type VrmSyncMessage =
 			slimeActive?: boolean;
 			slimeColor?: string;
 			idleSettings?: VrmIdleSettings;
+			faceTracking?: Avatar2dFaceTracking | null;
 	  };
 const CAMERA_STORAGE_KEY = 'sandy_vrm_camera_transform';
 const PRESET_STORAGE_KEY = 'sandy_vrm_camera_preset';
@@ -103,6 +106,7 @@ export class VrmManager {
 	private availableExpressions: string[] = [];
 	private currentSlimeActive = false;
 	private currentSlimeColor = DEFAULT_VRM_SLIME_COLOR;
+	private currentFaceTracking: Avatar2dFaceTracking | null = null;
 	private slimeOffTimer: ReturnType<typeof setTimeout> | null = null;
 	private expressionOffTimer: ReturnType<typeof setTimeout> | null = null;
 	private idleOffTimer: ReturnType<typeof setTimeout> | null = null;
@@ -199,6 +203,7 @@ export class VrmManager {
 		this.activeViewers.add(viewer);
 		const applyActiveState = () => {
 			viewer.setIdleSettings(this.currentIdleSettings);
+			viewer.setFaceTracking(this.currentFaceTracking);
 			viewer.setExpressions(
 				this.currentEmotions,
 				this.currentIntensity,
@@ -318,6 +323,11 @@ export class VrmManager {
 			viewer.setVowels(vowels);
 		}
 		this.broadcastChannel?.postMessage({ type: 'vowels', vowels });
+	}
+	public setFaceTracking(frame: Avatar2dFaceTracking | null, broadcast = true): void {
+		this.currentFaceTracking = frame;
+		for (const viewer of this.activeViewers) viewer.setFaceTracking(frame);
+		if (broadcast) this.broadcastChannel?.postMessage({ type: 'faceTracking', frame });
 	}
 	public getActiveExpressions(): string[] {
 		return this.currentEmotions;
@@ -652,6 +662,9 @@ export class VrmManager {
 					viewer.setVowels(msg.vowels);
 				}
 				break;
+			case 'faceTracking':
+				this.setFaceTracking(msg.frame, false);
+				break;
 			case 'emotion':
 				if (this.expressionOffTimer) clearTimeout(this.expressionOffTimer);
 				this.expressionOffTimer = null;
@@ -791,6 +804,7 @@ export class VrmManager {
 					slimeActive: this.currentSlimeActive,
 					slimeColor: this.currentSlimeColor,
 					idleSettings: this.currentIdleSettings,
+					faceTracking: this.currentFaceTracking,
 				});
 				void this.restoreSavedModel().then(() => this.sendCurrentModelToOverlay());
 				break;
@@ -822,7 +836,9 @@ export class VrmManager {
 					msg.intensity,
 					msg.weights,
 				);
+				this.currentFaceTracking = msg.faceTracking ?? null;
 				for (const viewer of this.activeViewers) {
+					viewer.setFaceTracking(this.currentFaceTracking);
 					viewer.setExpressions(
 						this.currentEmotions,
 						this.currentIntensity,

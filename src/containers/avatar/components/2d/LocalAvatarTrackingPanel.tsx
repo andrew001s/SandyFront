@@ -1,5 +1,6 @@
 'use client';
 
+import { vrmManager } from '@/lib/avatar/vrmManager';
 import { avatar2dManager } from '@/lib/avatar2d/avatar2dManager';
 import type { Avatar2dFaceTracking } from '@/lib/avatar2d/types';
 import { Camera, Loader2, Mic, RotateCcw, ScanFace, X } from 'lucide-react';
@@ -27,6 +28,20 @@ const neutralFace: Avatar2dFaceTracking = {
 	vowel: 0,
 };
 
+function faceMouthToVrmVowels(mouthOpen: number, vowel: number) {
+	const open = Math.max(0, Math.min(1, mouthOpen));
+	const shape = Math.max(-1, Math.min(1, vowel));
+	const stretched = Math.max(0, shape);
+	const rounded = Math.max(0, -shape);
+	return {
+		A: open * (1 - Math.abs(shape) * 0.55),
+		I: open * stretched,
+		E: open * stretched * 0.55,
+		U: open * rounded,
+		O: open * rounded * 0.7,
+	};
+}
+
 function smoothFrame(
 	previous: Avatar2dFaceTracking | null,
 	next: Avatar2dFaceTracking,
@@ -52,9 +67,11 @@ function smoothFrame(
 export function LocalAvatarTrackingPanel({
 	onClose,
 	open,
+	target = 'avatar2d',
 }: {
 	onClose: () => void;
 	open: boolean;
+	target?: 'avatar2d' | 'vrm';
 }) {
 	const videoRef = useRef<HTMLVideoElement | null>(null);
 	const cameraStreamRef = useRef<MediaStream | null>(null);
@@ -79,6 +96,26 @@ export function LocalAvatarTrackingPanel({
 	const [microphoneActive, setMicrophoneActive] = useState(false);
 	const [microphoneLevel, setMicrophoneLevel] = useState(0);
 	const [error, setError] = useState<string | null>(null);
+	const publishFaceFrame = useCallback(
+		(frame: Avatar2dFaceTracking | null) => {
+			if (target === 'vrm') vrmManager.setFaceTracking(frame);
+			else avatar2dManager.setFaceTracking(frame);
+		},
+		[target],
+	);
+	const publishMouth = useCallback(
+		(mouthOpen: number, vowel: number) => {
+			if (target === 'vrm') vrmManager.setVowels(faceMouthToVrmVowels(mouthOpen, vowel));
+			else avatar2dManager.setMouthParams(mouthOpen, vowel);
+		},
+		[target],
+	);
+	const publishSpeaking = useCallback(
+		(speaking: boolean) => {
+			if (target === 'avatar2d') avatar2dManager.setSpeaking(speaking);
+		},
+		[target],
+	);
 
 	const stopCamera = useCallback(() => {
 		if (cameraFrameRequestRef.current !== null) {
@@ -95,13 +132,13 @@ export function LocalAvatarTrackingPanel({
 		rawFaceFrameRef.current = null;
 		calibrationRef.current = null;
 		if (videoRef.current) videoRef.current.srcObject = null;
-		avatar2dManager.setFaceTracking(null);
+		publishFaceFrame(null);
 		setCameraStatus('idle');
 		if (!microphoneActiveRef.current) {
-			avatar2dManager.setMouthParams(0, 0);
-			avatar2dManager.setSpeaking(false);
+			publishMouth(0, 0);
+			publishSpeaking(false);
 		}
-	}, []);
+	}, [publishFaceFrame, publishMouth, publishSpeaking]);
 
 	const stopMicrophone = useCallback(async () => {
 		if (microphoneFrameRequestRef.current !== null) {
@@ -119,9 +156,9 @@ export function LocalAvatarTrackingPanel({
 		setMicrophoneActive(false);
 		setMicrophoneLevel(0);
 		const face = faceFrameRef.current;
-		avatar2dManager.setMouthParams(face?.mouthOpen ?? 0, face?.vowel ?? 0);
-		avatar2dManager.setSpeaking((face?.mouthOpen ?? 0) > 0.06);
-	}, []);
+		publishMouth(face?.mouthOpen ?? 0, face?.vowel ?? 0);
+		publishSpeaking((face?.mouthOpen ?? 0) > 0.06);
+	}, [publishMouth, publishSpeaking]);
 
 	useEffect(
 		() => () => {
@@ -135,11 +172,11 @@ export function LocalAvatarTrackingPanel({
 			for (const track of microphoneStreamRef.current?.getTracks() ?? []) track.stop();
 			const context = microphoneContextRef.current;
 			if (context && context.state !== 'closed') void context.close();
-			avatar2dManager.setFaceTracking(null);
-			avatar2dManager.setMouthParams(0, 0);
-			avatar2dManager.setSpeaking(false);
+			publishFaceFrame(null);
+			publishMouth(0, 0);
+			publishSpeaking(false);
 		},
-		[],
+		[publishFaceFrame, publishMouth, publishSpeaking],
 	);
 
 	const handleWorkerMessage = useCallback(
@@ -162,9 +199,9 @@ export function LocalAvatarTrackingPanel({
 			if (!incoming) {
 				faceFrameRef.current = null;
 				rawFaceFrameRef.current = null;
-				avatar2dManager.setFaceTracking(null);
+				publishFaceFrame(null);
 				setCameraStatus('no-face');
-				if (!microphoneActiveRef.current) avatar2dManager.setMouthParams(0, 0);
+				if (!microphoneActiveRef.current) publishMouth(0, 0);
 				return;
 			}
 			rawFaceFrameRef.current = incoming;
@@ -182,14 +219,14 @@ export function LocalAvatarTrackingPanel({
 				: incoming;
 			const smoothed = smoothFrame(faceFrameRef.current, calibrated);
 			faceFrameRef.current = smoothed;
-			avatar2dManager.setFaceTracking(smoothed);
+			publishFaceFrame(smoothed);
 			if (!microphoneActiveRef.current) {
-				avatar2dManager.setMouthParams(smoothed.mouthOpen, smoothed.vowel);
-				avatar2dManager.setSpeaking(smoothed.mouthOpen > 0.06);
+				publishMouth(smoothed.mouthOpen, smoothed.vowel);
+				publishSpeaking(smoothed.mouthOpen > 0.06);
 			}
 			setCameraStatus('active');
 		},
-		[stopCamera],
+		[stopCamera, publishFaceFrame, publishMouth, publishSpeaking],
 	);
 
 	const startCamera = async () => {
@@ -285,8 +322,8 @@ export function LocalAvatarTrackingPanel({
 				const target = Math.max(0, Math.min(1, (rms - 0.012) * 8));
 				microphoneLevelRef.current += (target - microphoneLevelRef.current) * 0.38;
 				const level = microphoneLevelRef.current;
-				avatar2dManager.setMouthParams(level, 0);
-				avatar2dManager.setSpeaking(level > 0.055);
+				publishMouth(level, 0);
+				publishSpeaking(level > 0.055);
 				if (now - lastUiUpdate > 100) {
 					lastUiUpdate = now;
 					setMicrophoneLevel(level);
@@ -312,7 +349,7 @@ export function LocalAvatarTrackingPanel({
 			eyeBallY: rawFrame.eyeBallY,
 		};
 		faceFrameRef.current = neutralFace;
-		avatar2dManager.setFaceTracking(neutralFace);
+		publishFaceFrame(neutralFace);
 	};
 
 	const cameraLabel =

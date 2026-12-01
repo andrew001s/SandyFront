@@ -201,7 +201,7 @@ export function StudioDock({
 					</DockTooltip>
 				))}
 			</div>
-			{!serviceControlsOnly && mode === 'live2d' && (
+			{!serviceControlsOnly && mode !== 'pngtuber' && (
 				<DockTooltip label='Seguimiento facial local' side={side}>
 					<button
 						type='button'

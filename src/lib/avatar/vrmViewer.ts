@@ -1,6 +1,7 @@
 'use client';
 
 import { VRM_EMOTIONS } from '@/lib/avatar/constants';
+import type { Avatar2dFaceTracking } from '@/lib/avatar2d/types';
 import { type VRM, type VRMHumanBoneName, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -51,6 +52,10 @@ export class VrmViewer {
 	private clock: THREE.Clock;
 
 	private currentVrm: VRM | null = null;
+	private faceTracking: Avatar2dFaceTracking | null = null;
+	private faceTrackingLookAtAutoUpdate: boolean | null = null;
+	private faceTrackingEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+	private faceTrackingDelta = new THREE.Quaternion();
 	private animationFrameId: number | null = null;
 	private isDisposed = false;
 	private idleSettings: VrmIdleSettings = { ...DEFAULT_VRM_IDLE_SETTINGS };
@@ -360,6 +365,40 @@ export class VrmViewer {
 		setVal('ou', 'U', vowels.U ?? 0);
 		setVal('ee', 'E', vowels.E ?? 0);
 		setVal('oh', 'O', vowels.O ?? 0);
+	}
+
+	public setFaceTracking(frame: Avatar2dFaceTracking | null): void {
+		this.faceTracking = frame;
+		const lookAt = this.currentVrm?.lookAt;
+		if (frame && lookAt && this.faceTrackingLookAtAutoUpdate === null) {
+			this.faceTrackingLookAtAutoUpdate = lookAt.autoUpdate;
+			lookAt.autoUpdate = false;
+		} else if (!frame && lookAt && this.faceTrackingLookAtAutoUpdate !== null) {
+			lookAt.yaw = 0;
+			lookAt.pitch = 0;
+			lookAt.autoUpdate = this.faceTrackingLookAtAutoUpdate;
+			if (lookAt.autoUpdate) lookAt.reset();
+			this.faceTrackingLookAtAutoUpdate = null;
+		}
+		if (!frame && this.currentVrm?.expressionManager) {
+			const manager = this.currentVrm.expressionManager;
+			const values: Record<string, number> = {
+				blink: 0,
+				blinkLeft: 0,
+				blinkRight: 0,
+				browInnerUp: 0,
+				browOuterUpLeft: 0,
+				browOuterUpRight: 0,
+				happy: this.activeEmotion.split(',').includes('happy') ? this.activeEmotionIntensity : 0,
+			};
+			for (const [name, value] of Object.entries(values)) {
+				try {
+					manager.setValue(name, value);
+				} catch {
+					// Ignorar expresiones que el modelo no declara.
+				}
+			}
+		}
 	}
 
 	/**
@@ -1300,6 +1339,53 @@ export class VrmViewer {
 		}
 	}
 
+	private updateFaceTrackingPose(): void {
+		const frame = this.faceTracking;
+		const vrm = this.currentVrm;
+		if (!frame || !vrm) return;
+
+		const head = vrm.humanoid?.getNormalizedBoneNode('head');
+		if (head) {
+			this.faceTrackingEuler.set(
+				-frame.angleY * 0.38,
+				frame.angleX * 0.48,
+				frame.angleZ * 0.35,
+				'YXZ',
+			);
+			this.faceTrackingDelta.setFromEuler(this.faceTrackingEuler);
+			head.quaternion.multiply(this.faceTrackingDelta);
+		}
+
+		if (vrm.lookAt) {
+			vrm.lookAt.yaw = frame.eyeBallX * 30;
+			vrm.lookAt.pitch = frame.eyeBallY * 20;
+		}
+
+		const expressions = vrm.expressionManager;
+		if (!expressions) return;
+		const available = new Set(expressions.expressions.map(({ expressionName }) => expressionName));
+		const setIfAvailable = (name: string, value: number) => {
+			if (!available.has(name)) return;
+			try {
+				expressions.setValue(name, THREE.MathUtils.clamp(value, 0, 1));
+			} catch {
+				// Los modelos VRM pueden omitir expresiones opcionales.
+			}
+		};
+		const blinkLeft = 1 - frame.eyeLOpen;
+		const blinkRight = 1 - frame.eyeROpen;
+		setIfAvailable('blinkLeft', blinkLeft);
+		setIfAvailable('blinkRight', blinkRight);
+		setIfAvailable('blink', (blinkLeft + blinkRight) / 2);
+		const manualHappy = this.activeEmotion.split(',').includes('happy')
+			? this.activeEmotionIntensity
+			: 0;
+		setIfAvailable('happy', Math.max(frame.smile, manualHappy));
+		setIfAvailable('browInnerUp', (frame.browLY + frame.browRY) / 2);
+		setIfAvailable('browOuterUpLeft', frame.browLY);
+		setIfAvailable('browOuterUpRight', frame.browRY);
+	}
+
 	private applyIdleRotation(
 		humanoid: NonNullable<VRM['humanoid']>,
 		boneName: VrmIdleBoneName,
@@ -1330,6 +1416,7 @@ export class VrmViewer {
 			this.updateIdlePose(elapsed);
 			this.updateBonePoses();
 			this.updateBoneHitReactions(elapsed);
+			this.updateFaceTrackingPose();
 			this.currentVrm.update(delta);
 			this.updateBoneScales();
 			this.currentVrm.scene.updateMatrixWorld(true);

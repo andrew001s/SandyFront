@@ -5,6 +5,7 @@ import { MicrophoneTile } from '@/components/ServiceControl/MicrophoneTile';
 import { ServiceStartCard } from '@/components/ServiceControl/ServiceStartCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { LocalAvatarTrackingPanel } from '@/containers/avatar/components/2d/LocalAvatarTrackingPanel';
 import {
 	type AutomaticReactionSelection,
 	AutomaticReactionsCard,
@@ -468,6 +469,11 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 					/>
 					{/* Dock Lateral Vertical (Estilo VTube Studio / VNyan) */}
 					<SupportWatermark dockVisible={isHudVisible} />
+					<LocalAvatarTrackingPanel
+						open={activeTool === 'tracking' && isHudVisible}
+						target='vrm'
+						onClose={() => setActiveTool(null)}
+					/>
 					<StudioDock
 						mode='vrm'
 						activeTool={activeTool}
