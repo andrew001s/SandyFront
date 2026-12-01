@@ -10,7 +10,15 @@ import type { PersonaProfile } from '@/lib/persona-profile';
  */
 export const TTS_PROVIDER = 'fish_audio';
 
-export type SavedChatWidget = { id: string; name: string; design: string; accentColor: string };
+export type SavedChatWidget = {
+	id: string;
+	name: string;
+	design: string;
+	accentColor: string;
+	messageShape?: 'rectangular' | 'rounded' | 'bubble';
+	messageBorderWidth?: number;
+	messageBorderColor?: string;
+};
 
 export type SettingsPayload = {
 	twitch_channel?: string;

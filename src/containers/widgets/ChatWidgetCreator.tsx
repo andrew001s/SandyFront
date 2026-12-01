@@ -5,6 +5,12 @@ import { useAuth } from '@clerk/nextjs';
 import { useEffect, useState } from 'react';
 
 const starterDesigns = ['Noche estelar', 'Jardín ilustrado'];
+const messageShapes = [
+	{ id: 'rectangular', label: 'Rectangular', radius: '0px' },
+	{ id: 'rounded', label: 'Redondeada', radius: '12px' },
+	{ id: 'bubble', label: 'Globo', radius: '24px 24px 24px 4px' },
+] as const;
+type MessageShape = (typeof messageShapes)[number]['id'];
 const sampleMessages = [
 	{ username: 'Luna', role: 'Suscriptora', text: '¡Hola, chat!' },
 	{ username: 'Shandrew', role: 'Moderador', text: '¿Qué tal el directo?' },
@@ -13,6 +19,9 @@ const sampleMessages = [
 export function ChatWidgetCreator() {
 	const { getToken, isLoaded, isSignedIn } = useAuth();
 	const [design, setDesign] = useState(starterDesigns[0]);
+	const [messageShape, setMessageShape] = useState<MessageShape>('rounded');
+	const [messageBorderWidth, setMessageBorderWidth] = useState(1);
+	const [messageBorderColor, setMessageBorderColor] = useState('#8b7cff');
 	const [accentColor, setAccentColor] = useState('#8b7cff');
 	const [savedWidgets, setSavedWidgets] = useState<SavedChatWidget[]>([]);
 	const [saveError, setSaveError] = useState('');
@@ -51,7 +60,15 @@ export function ChatWidgetCreator() {
 		try {
 			const next = [
 				...savedWidgets,
-				{ id: crypto.randomUUID(), name: design, design, accentColor },
+				{
+					id: crypto.randomUUID(),
+					name: design,
+					design,
+					accentColor,
+					messageShape,
+					messageBorderWidth,
+					messageBorderColor,
+				},
 			];
 			await saveSettings({ chat_widgets: next }, { token: await getToken() });
 			setSavedWidgets(next);
@@ -124,6 +141,9 @@ export function ChatWidgetCreator() {
 							onClick={() => {
 								setDesign(widget.design);
 								setAccentColor(widget.accentColor);
+								setMessageShape(widget.messageShape ?? 'rounded');
+								setMessageBorderWidth(widget.messageBorderWidth ?? 1);
+								setMessageBorderColor(widget.messageBorderColor ?? '#8b7cff');
 							}}
 							className='text-left text-primary text-xs underline'
 						>
@@ -145,6 +165,44 @@ export function ChatWidgetCreator() {
 						</button>
 					))}
 				</div>
+				<fieldset className='grid gap-2'>
+					<legend className='text-sm'>Forma del mensaje</legend>
+					<div className='grid grid-cols-3 gap-2'>
+						{messageShapes.map((shape) => (
+							<button
+								key={shape.id}
+								type='button'
+								aria-pressed={messageShape === shape.id}
+								onClick={() => setMessageShape(shape.id)}
+								className='min-h-11 rounded-lg border border-border bg-card px-2 py-2 text-xs aria-pressed:border-primary aria-pressed:bg-primary/10'
+							>
+								{shape.label}
+							</button>
+						))}
+					</div>
+				</fieldset>
+				<label className='grid gap-2 text-sm'>
+					Grosor del borde: {messageBorderWidth}px
+					<input
+						aria-label='Grosor del borde'
+						type='range'
+						min='1'
+						max='4'
+						step='1'
+						value={messageBorderWidth}
+						onChange={(event) => setMessageBorderWidth(Number(event.target.value))}
+					/>
+				</label>
+				<label className='grid gap-2 text-sm'>
+					Color del borde
+					<input
+						aria-label='Color del borde'
+						type='color'
+						value={messageBorderColor}
+						onChange={(event) => setMessageBorderColor(event.target.value)}
+						className='h-11 w-full rounded-md border border-input bg-background p-1'
+					/>
+				</label>
 				<label className='grid gap-2 text-sm'>
 					Color de acento
 					<input
@@ -175,7 +233,14 @@ export function ChatWidgetCreator() {
 					<div className='mb-3 text-muted-foreground text-xs'>{design}</div>
 					<div className='space-y-2'>
 						{sampleMessages.map((message) => (
-							<div key={message.username} className='rounded-lg bg-muted/50 p-3'>
+							<div
+								key={message.username}
+								style={{
+									borderRadius: messageShapes.find((shape) => shape.id === messageShape)?.radius,
+									border: `${messageBorderWidth}px solid ${messageBorderColor}`,
+								}}
+								className='bg-muted/50 p-3'
+							>
 								<div className='mb-1 flex items-center gap-2 text-xs'>
 									<strong>{message.username}</strong>
 									<span
