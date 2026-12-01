@@ -73,6 +73,76 @@ describe('ChatWidgetCreator', () => {
 		});
 	});
 
+	it('shows the selected decorative icon on preview messages', () => {
+		render(<ChatWidgetCreator />);
+
+		fireEvent.click(screen.getByRole('button', { name: 'Estrella' }));
+
+		const preview = screen.getByRole('region', { name: 'Vista previa del widget' });
+		expect(screen.getByRole('button', { name: 'Estrella' })).toHaveAttribute(
+			'aria-pressed',
+			'true',
+		);
+		expect(preview.querySelectorAll('[aria-label="Icono decorativo: Estrella"]')).toHaveLength(2);
+	});
+
+	it('removes the decorative icon when choosing no icon', () => {
+		render(<ChatWidgetCreator />);
+		fireEvent.click(screen.getByRole('button', { name: 'Estrella' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Sin icono' }));
+
+		const preview = screen.getByRole('region', { name: 'Vista previa del widget' });
+		expect(screen.getByRole('button', { name: 'Sin icono' })).toHaveAttribute(
+			'aria-pressed',
+			'true',
+		);
+		expect(preview.querySelectorAll('[aria-label^="Icono decorativo:"]')).toHaveLength(0);
+		expect(screen.getByRole('button', { name: 'Esquina superior derecha' })).toBeDisabled();
+	});
+
+	it('moves the icon to the selected position', () => {
+		render(<ChatWidgetCreator />);
+		fireEvent.click(screen.getByRole('button', { name: 'Estrella' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Esquina inferior izquierda' }));
+
+		const preview = screen.getByRole('region', { name: 'Vista previa del widget' });
+		const icon = preview.querySelector('[aria-label="Icono decorativo: Estrella"]');
+		expect(screen.getByRole('button', { name: 'Esquina inferior izquierda' })).toHaveAttribute(
+			'aria-pressed',
+			'true',
+		);
+		expect(icon).toHaveStyle({ bottom: '-8px', left: '-8px', top: 'auto', right: 'auto' });
+	});
+
+	it('saves and restores the selected icon and position', async () => {
+		const first = render(<ChatWidgetCreator />);
+		fireEvent.click(screen.getByRole('button', { name: 'Estrella' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Esquina inferior izquierda' }));
+		const saveButton = screen.getByRole('button', { name: 'Guardar widget' });
+		await waitFor(() => expect(saveButton).toBeEnabled());
+		fireEvent.click(saveButton);
+		await waitFor(() => expect(mocks.saveSettings).toHaveBeenCalled());
+		first.unmount();
+
+		render(<ChatWidgetCreator />);
+		fireEvent.click(await screen.findByRole('button', { name: 'Abrir Noche estelar' }));
+
+		const preview = screen.getByRole('region', { name: 'Vista previa del widget' });
+		expect(screen.getByRole('button', { name: 'Estrella' })).toHaveAttribute(
+			'aria-pressed',
+			'true',
+		);
+		expect(screen.getByRole('button', { name: 'Esquina inferior izquierda' })).toHaveAttribute(
+			'aria-pressed',
+			'true',
+		);
+		expect(preview.querySelectorAll('[aria-label="Icono decorativo: Estrella"]')).toHaveLength(2);
+		expect(preview.querySelector('[aria-label="Icono decorativo: Estrella"]')).toHaveStyle({
+			bottom: '-8px',
+			left: '-8px',
+		});
+	});
+
 	it('saves a widget to the account and restores it when reopened', async () => {
 		const first = render(<ChatWidgetCreator />);
 		fireEvent.change(screen.getByLabelText('Color de acento'), { target: { value: '#e879f9' } });

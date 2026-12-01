@@ -2,6 +2,7 @@
 
 import { type SavedChatWidget, getSettings, saveSettings } from '@/api/settings';
 import { useAuth } from '@clerk/nextjs';
+import { Heart, Sparkles, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 const starterDesigns = ['Noche estelar', 'Jardín ilustrado'];
@@ -11,6 +12,35 @@ const messageShapes = [
 	{ id: 'bubble', label: 'Globo', radius: '24px 24px 24px 4px' },
 ] as const;
 type MessageShape = (typeof messageShapes)[number]['id'];
+const decorativeIcons = [
+	{ id: 'star', label: 'Estrella', Icon: Star },
+	{ id: 'heart', label: 'Corazón', Icon: Heart },
+	{ id: 'sparkles', label: 'Destellos', Icon: Sparkles },
+] as const;
+type DecorativeIcon = (typeof decorativeIcons)[number]['id'] | null;
+const iconPositions = [
+	{
+		id: 'top-left',
+		label: 'Esquina superior izquierda',
+		style: { top: '-8px', right: 'auto', bottom: 'auto', left: '-8px' },
+	},
+	{
+		id: 'top-right',
+		label: 'Esquina superior derecha',
+		style: { top: '-8px', right: '-8px', bottom: 'auto', left: 'auto' },
+	},
+	{
+		id: 'bottom-left',
+		label: 'Esquina inferior izquierda',
+		style: { top: 'auto', right: 'auto', bottom: '-8px', left: '-8px' },
+	},
+	{
+		id: 'bottom-right',
+		label: 'Esquina inferior derecha',
+		style: { top: 'auto', right: '-8px', bottom: '-8px', left: 'auto' },
+	},
+] as const;
+type IconPosition = (typeof iconPositions)[number]['id'];
 const sampleMessages = [
 	{ username: 'Luna', role: 'Suscriptora', text: '¡Hola, chat!' },
 	{ username: 'Shandrew', role: 'Moderador', text: '¿Qué tal el directo?' },
@@ -20,6 +50,8 @@ export function ChatWidgetCreator() {
 	const { getToken, isLoaded, isSignedIn } = useAuth();
 	const [design, setDesign] = useState(starterDesigns[0]);
 	const [messageShape, setMessageShape] = useState<MessageShape>('rounded');
+	const [decorativeIcon, setDecorativeIcon] = useState<DecorativeIcon>(null);
+	const [iconPosition, setIconPosition] = useState<IconPosition>('top-right');
 	const [messageBorderWidth, setMessageBorderWidth] = useState(1);
 	const [messageBorderColor, setMessageBorderColor] = useState('#8b7cff');
 	const [accentColor, setAccentColor] = useState('#8b7cff');
@@ -68,6 +100,8 @@ export function ChatWidgetCreator() {
 					messageShape,
 					messageBorderWidth,
 					messageBorderColor,
+					decorativeIcon,
+					iconPosition,
 				},
 			];
 			await saveSettings({ chat_widgets: next }, { token: await getToken() });
@@ -144,6 +178,8 @@ export function ChatWidgetCreator() {
 								setMessageShape(widget.messageShape ?? 'rounded');
 								setMessageBorderWidth(widget.messageBorderWidth ?? 1);
 								setMessageBorderColor(widget.messageBorderColor ?? '#8b7cff');
+								setDecorativeIcon(widget.decorativeIcon ?? null);
+								setIconPosition(widget.iconPosition ?? 'top-right');
 							}}
 							className='text-left text-primary text-xs underline'
 						>
@@ -177,6 +213,48 @@ export function ChatWidgetCreator() {
 								className='min-h-11 rounded-lg border border-border bg-card px-2 py-2 text-xs aria-pressed:border-primary aria-pressed:bg-primary/10'
 							>
 								{shape.label}
+							</button>
+						))}
+					</div>
+				</fieldset>
+				<fieldset className='grid gap-2'>
+					<legend className='text-sm'>Icono decorativo</legend>
+					<div className='grid grid-cols-2 gap-2'>
+						<button
+							type='button'
+							aria-pressed={decorativeIcon === null}
+							onClick={() => setDecorativeIcon(null)}
+							className='flex min-h-11 items-center justify-center rounded-lg border border-border bg-card px-2 py-2 text-xs aria-pressed:border-primary aria-pressed:bg-primary/10'
+						>
+							Sin icono
+						</button>
+						{decorativeIcons.map(({ id, label, Icon }) => (
+							<button
+								key={id}
+								type='button'
+								aria-pressed={decorativeIcon === id}
+								onClick={() => setDecorativeIcon(id)}
+								className='flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border bg-card px-2 py-2 text-xs aria-pressed:border-primary aria-pressed:bg-primary/10'
+							>
+								<Icon aria-hidden='true' size={16} />
+								{label}
+							</button>
+						))}
+					</div>
+				</fieldset>
+				<fieldset className='grid gap-2'>
+					<legend className='text-sm'>Posición del icono</legend>
+					<div className='grid grid-cols-2 gap-2'>
+						{iconPositions.map((position) => (
+							<button
+								key={position.id}
+								type='button'
+								aria-pressed={iconPosition === position.id}
+								disabled={!decorativeIcon}
+								onClick={() => setIconPosition(position.id)}
+								className='min-h-11 rounded-lg border border-border bg-card px-2 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:border-primary aria-pressed:bg-primary/10'
+							>
+								{position.label}
 							</button>
 						))}
 					</div>
@@ -239,8 +317,24 @@ export function ChatWidgetCreator() {
 									borderRadius: messageShapes.find((shape) => shape.id === messageShape)?.radius,
 									border: `${messageBorderWidth}px solid ${messageBorderColor}`,
 								}}
-								className='bg-muted/50 p-3'
+								className='relative bg-muted/50 p-3'
 							>
+								{decorativeIcon &&
+									(() => {
+										const icon = decorativeIcons.find(({ id }) => id === decorativeIcon);
+										if (!icon) return null;
+										const Icon = icon.Icon;
+										return (
+											<span
+												role='img'
+												aria-label={`Icono decorativo: ${icon.label}`}
+												style={iconPositions.find(({ id }) => id === iconPosition)?.style}
+												className='absolute rounded-full bg-card p-1 text-primary shadow-sm'
+											>
+												<Icon aria-hidden='true' size={16} />
+											</span>
+										);
+									})()}
 								<div className='mb-1 flex items-center gap-2 text-xs'>
 									<strong>{message.username}</strong>
 									<span

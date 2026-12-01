@@ -18,6 +18,8 @@ export type SavedChatWidget = {
 	messageShape?: 'rectangular' | 'rounded' | 'bubble';
 	messageBorderWidth?: number;
 	messageBorderColor?: string;
+	decorativeIcon?: 'star' | 'heart' | 'sparkles' | null;
+	iconPosition?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 };
 
 export type SettingsPayload = {
