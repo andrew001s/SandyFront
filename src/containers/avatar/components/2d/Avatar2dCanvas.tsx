@@ -399,6 +399,12 @@ export function Avatar2dCanvas({
 					)}
 					{/* Dock Lateral Vertical Unificado (Lado derecho homologado) */}
 					{!externalAvatar && <SupportWatermark dockVisible={isHudVisible} />}
+					{currentMode === 'live2d' && !externalAvatar && (
+						<LocalAvatarTrackingPanel
+							open={activeTool === 'tracking' && isHudVisible}
+							onClose={() => setActiveTool(null)}
+						/>
+					)}
 					<StudioDock
 						serviceControlsOnly={externalAvatar}
 						showManualExpressions
@@ -418,9 +424,6 @@ export function Avatar2dCanvas({
 							isHudVisible &&
 							(!externalAvatar || ['microphone', 'services', 'features'].includes(activeTool)) && (
 								<>
-									{activeTool === 'tracking' && currentMode === 'live2d' && !externalAvatar && (
-										<LocalAvatarTrackingPanel onClose={() => setActiveTool(null)} />
-									)}
 									{activeTool === 'automaticReactions' && automaticReactions && (
 										<motion.div
 											initial={{ opacity: 0, scale: 0.96, x: 20 }}

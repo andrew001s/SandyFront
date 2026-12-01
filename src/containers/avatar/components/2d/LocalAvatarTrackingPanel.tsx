@@ -49,7 +49,13 @@ function smoothFrame(
 	};
 }
 
-export function LocalAvatarTrackingPanel({ onClose }: { onClose: () => void }) {
+export function LocalAvatarTrackingPanel({
+	onClose,
+	open,
+}: {
+	onClose: () => void;
+	open: boolean;
+}) {
 	const videoRef = useRef<HTMLVideoElement | null>(null);
 	const cameraStreamRef = useRef<MediaStream | null>(null);
 	const cameraWorkerRef = useRef<Worker | null>(null);
@@ -321,7 +327,10 @@ export function LocalAvatarTrackingPanel({ onClose }: { onClose: () => void }) {
 						: 'Cámara apagada';
 
 	return (
-		<section className='pointer-events-auto absolute right-3 bottom-20 left-3 z-30 max-h-[calc(100%-6rem)] overflow-y-auto rounded-xl border border-border bg-card p-4 shadow-xl md:top-4 md:right-20 md:bottom-auto md:left-auto md:max-h-[calc(100%-2rem)] md:w-[360px]'>
+		<section
+			hidden={!open}
+			className='pointer-events-auto absolute right-3 bottom-20 left-3 z-30 max-h-[calc(100%-6rem)] overflow-y-auto rounded-xl border border-border bg-card p-4 shadow-xl md:top-4 md:right-20 md:bottom-auto md:left-auto md:max-h-[calc(100%-2rem)] md:w-[360px]'
+		>
 			<header className='mb-4 flex items-center justify-between gap-3'>
 				<div className='flex items-center gap-2'>
 					<div className='flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary'>
@@ -329,13 +338,15 @@ export function LocalAvatarTrackingPanel({ onClose }: { onClose: () => void }) {
 					</div>
 					<div>
 						<h2 className='font-semibold text-sm'>Tracking local</h2>
-						<p className='text-muted-foreground text-xs'>Sin IA conversacional</p>
+						<p className='text-muted-foreground text-xs'>
+							Cierra el panel; el tracking seguirá activo.
+						</p>
 					</div>
 				</div>
 				<button
 					type='button'
 					onClick={onClose}
-					aria-label='Cerrar tracking local'
+					aria-label='Ocultar panel; el seguimiento seguirá activo'
 					className='flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground'
 				>
 					<X className='size-4' />
