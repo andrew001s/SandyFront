@@ -38,7 +38,11 @@ export interface FooterProps {
 export const Footer = ({ forceRender = false, className }: FooterProps) => {
 	const pathname = usePathname();
 
-	if (pathname?.startsWith('/overlay') || pathname === '/onboarding') {
+	if (
+		pathname?.startsWith('/overlay') ||
+		pathname?.startsWith('/chat-widgets/overlay/') ||
+		pathname === '/onboarding'
+	) {
 		return null;
 	}
 
