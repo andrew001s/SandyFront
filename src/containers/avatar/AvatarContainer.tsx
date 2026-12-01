@@ -26,6 +26,7 @@ import type { AutomaticReactionConfig } from '@/lib/avatar/reactionMappings';
 import { vrmManager } from '@/lib/avatar/vrmManager';
 import { avatar2dManager } from '@/lib/avatar2d/avatar2dManager';
 import { live2dStore } from '@/lib/avatar2d/live2dStore';
+import { getLivlivExpressions, subscribeLivlivExpressions } from '@/lib/avatar2d/livlivExpressions';
 import { useAuth } from '@clerk/nextjs';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -64,6 +65,7 @@ export const AvatarContainer = () => {
 	const vrmExpressions = useVrmExpressions();
 	const [avatar2dState, setAvatar2dState] = useState(() => avatar2dManager.getState());
 	const [live2dPackage, setLive2dPackage] = useState(() => live2dStore.getPackage());
+	const [livlivExpressions, setLivlivExpressionsState] = useState(getLivlivExpressions);
 	const [reactionMappings, setReactionMappings] = useState(getAutomaticReactionMappings);
 	const [reactionSettingsReady, setReactionSettingsReady] = useState(false);
 	const reactionWrites = useRef<Promise<void>>(Promise.resolve());
@@ -111,16 +113,20 @@ export const AvatarContainer = () => {
 	useEffect(() => {
 		const unsubscribeAvatar = avatar2dManager.subscribe(setAvatar2dState);
 		const unsubscribeLive2d = live2dStore.subscribe(setLive2dPackage);
+		const unsubscribeLivliv = subscribeLivlivExpressions(setLivlivExpressionsState);
 		return () => {
 			unsubscribeAvatar();
 			unsubscribeLive2d();
+			unsubscribeLivliv();
 		};
 	}, []);
 	const reactionExpressions =
 		activeSoftware === 'pngtuber'
 			? avatar2dState.pngtuber.emotions.map(({ id, label }) => ({ id, label }))
 			: activeSoftware === 'live2d'
-				? extractLive2dExpressions(live2dPackage?.modelSettingsJson, live2dPackage?.fileMap)
+				? avatar2dState.live2d.modelFormat === 'livliv'
+					? livlivExpressions
+					: extractLive2dExpressions(live2dPackage?.modelSettingsJson, live2dPackage?.fileMap)
 				: activeSoftware === 'vtubestudio'
 					? vts.expressions.map(({ file, name }) => ({ id: file, label: name }))
 					: vrmExpressions.map((id) => ({
@@ -183,7 +189,9 @@ export const AvatarContainer = () => {
 		expressions: reactionExpressions,
 		mappings: reactionMappings,
 		scope: activeSoftware,
-		allowMultiple: activeSoftware === 'live2d' || activeSoftware === 'vrm',
+		allowMultiple:
+			activeSoftware === 'vrm' ||
+			(activeSoftware === 'live2d' && avatar2dState.live2d.modelFormat !== 'livliv'),
 		showIntensity: activeSoftware === 'vrm',
 		onMappingChange: handleReactionMappingChange,
 		onPreview: previewReaction,

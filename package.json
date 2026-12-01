@@ -1,6 +1,6 @@
 {
 	"name": "sandy-front",
-	"version": "0.2.7",
+	"version": "0.2.8",
 	"type": "module",
 	"private": true,
 	"engines": {
@@ -19,6 +19,7 @@
 		"release": "standard-version"
 	},
 	"dependencies": {
+		"@livliv-dev/player": "^0.6.1",
 		"@clerk/localizations": "^4.13.10",
 		"@clerk/nextjs": "^7.6.4",
 		"@microsoft/clarity": "^1.0.2",

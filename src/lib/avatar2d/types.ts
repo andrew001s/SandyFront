@@ -1,4 +1,5 @@
 export type Avatar2dMode = 'pngtuber' | 'live2d';
+export type Avatar2dModelFormat = 'live2d' | 'livliv';
 
 export type PngTuberSpriteKey = 'idle' | 'speaking' | 'blink' | 'speakingBlink';
 
@@ -33,6 +34,7 @@ export interface PngTuberConfig {
 }
 
 export interface Live2dConfig {
+	modelFormat?: Avatar2dModelFormat;
 	modelUrl: string | null;
 	modelName?: string;
 	transform: Avatar2dTransform;
@@ -68,6 +70,7 @@ export type Avatar2dSyncMessage =
 	| { type: 'physics'; physics: PngTuberPhysics }
 	| { type: 'sprites'; sprites: Record<PngTuberSpriteKey, string> }
 	| { type: 'live2dModel'; modelUrl: string | null; modelName?: string }
+	| { type: 'livlivModel'; modelName: string | null }
 	| { type: 'live2dExpression'; expression: string | null; expressions?: string[] }
 	| { type: 'live2dExpressionIntensities'; intensities: Record<string, number> }
 	| { type: 'mouth'; mouthOpenY: number; mouthForm: number }

@@ -53,6 +53,7 @@ export interface StudioDockProps {
 	position?: 'left' | 'right';
 	className?: string;
 	serviceControlsOnly?: boolean;
+	showManualExpressions?: boolean;
 }
 
 type Tool = { id: NonNullable<StudioActiveTool>; label: string; icon: LucideIcon };
@@ -83,6 +84,7 @@ export function StudioDock({
 	position = 'right',
 	className = '',
 	serviceControlsOnly = false,
+	showManualExpressions = true,
 }: StudioDockProps) {
 	const { serviceStatus } = useServiceStatus();
 	const isMobile = useMediaQuery('(max-width: 767px)');
@@ -97,7 +99,9 @@ export function StudioDock({
 		onToggleTool(
 			activeTool === tool || (tool === 'expressions' && activeTool === 'emotions') ? null : tool,
 		);
-	const avatarTools: Tool[] = [{ id: 'expressions', label: 'Expresiones manuales', icon: Smile }];
+	const avatarTools: Tool[] = showManualExpressions
+		? [{ id: 'expressions', label: 'Expresiones manuales', icon: Smile }]
+		: [];
 	if (mode === 'vrm')
 		avatarTools.push(
 			{ id: 'model', label: 'Avatar VRM', icon: Box },

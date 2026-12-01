@@ -36,6 +36,7 @@ export const DEFAULT_AVATAR2D_STATE: Avatar2dState = {
 		},
 	},
 	live2d: {
+		modelFormat: 'live2d',
 		modelUrl: null,
 		modelName: undefined,
 		transform: {
@@ -392,6 +393,7 @@ export class Avatar2dManager {
 			mode: 'live2d',
 			live2d: {
 				...this.state.live2d,
+				modelFormat: 'live2d',
 				modelUrl,
 				modelName,
 			},
@@ -405,6 +407,22 @@ export class Avatar2dManager {
 				modelName,
 			});
 		}
+	}
+
+	public setLivlivModel(modelName: string | null, broadcast = true): void {
+		this.state = {
+			...this.state,
+			mode: 'live2d',
+			live2d: {
+				...this.state.live2d,
+				modelFormat: 'livliv',
+				modelUrl: modelName ? 'loaded' : null,
+				modelName: modelName ?? undefined,
+			},
+		};
+		this.save();
+		this.notify();
+		if (broadcast) this.broadcastChannel?.postMessage({ type: 'livlivModel', modelName });
 	}
 
 	public setEyeTracking(enabled: boolean, broadcast = true): void {
@@ -717,8 +735,22 @@ export class Avatar2dManager {
 					mode: 'live2d',
 					live2d: {
 						...this.state.live2d,
+						modelFormat: 'live2d',
 						modelUrl: msg.modelUrl,
 						modelName: msg.modelName,
+					},
+				};
+				this.notify();
+				break;
+			case 'livlivModel':
+				this.state = {
+					...this.state,
+					mode: 'live2d',
+					live2d: {
+						...this.state.live2d,
+						modelFormat: 'livliv',
+						modelUrl: msg.modelName ? 'loaded' : null,
+						modelName: msg.modelName ?? undefined,
 					},
 				};
 				this.notify();
@@ -728,9 +760,15 @@ export class Avatar2dManager {
 					type: 'fullState',
 					state: this.state,
 				});
-				void import('@/lib/avatar2d/live2dModel').then((module) =>
-					module.sendSavedLive2dArchiveToOverlay(),
-				);
+				if (this.state.live2d.modelFormat === 'livliv') {
+					void import('@/lib/avatar2d/livlivModel').then((module) =>
+						module.sendSavedLivlivModelToOverlay(),
+					);
+				} else {
+					void import('@/lib/avatar2d/live2dModel').then((module) =>
+						module.sendSavedLive2dArchiveToOverlay(),
+					);
+				}
 				break;
 			case 'assetTransferStart':
 				this.assetTransfers.set(msg.transferId, {
@@ -756,12 +794,21 @@ export class Avatar2dManager {
 							bytes.byteOffset,
 							bytes.byteOffset + bytes.byteLength,
 						);
-						await import('@/lib/avatar2d/live2dModel').then((module) =>
-							module.applyTransferredLive2dArchive(
-								String(transfer.meta.name || 'avatar.zip'),
-								buffer,
-							),
-						);
+						if (transfer.meta.kind === 'livliv-model') {
+							await import('@/lib/avatar2d/livlivModel').then((module) =>
+								module.applyTransferredLivlivModel(
+									String(transfer.meta.name || 'avatar.livliv'),
+									buffer,
+								),
+							);
+						} else {
+							await import('@/lib/avatar2d/live2dModel').then((module) =>
+								module.applyTransferredLive2dArchive(
+									String(transfer.meta.name || 'avatar.zip'),
+									buffer,
+								),
+							);
+						}
 					} catch (error) {
 						console.error('No se pudo recibir el modelo Live2D del estudio:', error);
 					}

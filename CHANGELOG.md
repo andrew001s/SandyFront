@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.2.8](https://github.com/andrew001s/SandyFront/compare/v0.2.7...v0.2.8) (2026-12-01)
+
+
+### Features
+
+* ✨ actualizar la URL de KOFI a la nueva dirección ([d1a5723](https://github.com/andrew001s/SandyFront/commit/d1a57232a95e70ebae0aa1fa41c43c7bbb92317b))
+* ✨ actualizar la versión de noticias a 0.2.7 y mejorar el contenido del modal ([9cce008](https://github.com/andrew001s/SandyFront/commit/9cce008cb59c1de7a5bf8f1936c3d595dc2da8a9))
+* ✨ agregar secciones sobre Ko-fi en la política de privacidad y términos del servicio ([00de9ca](https://github.com/andrew001s/SandyFront/commit/00de9ca3dcc622553aaa7ccf8a997b93bfe4ed5e))
+* ✨ agregar soporte para la conexión en tiempo real de overlay y mejorar la sincronización ([704e22a](https://github.com/andrew001s/SandyFront/commit/704e22ab8a22f69efd18510c9659724e07547a0d))
+* ✨ implementar transferencia de activos y mejorar la conexión en tiempo real para el overlay ([4ef156d](https://github.com/andrew001s/SandyFront/commit/4ef156deddf5422e90e2400ac1cfec2558faa494))
+* ✨ integrar observabilidad de PostHog en la lógica de AI y mejorar la inicialización ([a6fc84f](https://github.com/andrew001s/SandyFront/commit/a6fc84f39b4f33f7d8257a0f8b1ba850e7560c2c))
+* ✨ mejorar la gestión del estado de fondo y optimizar la inicialización del modelo Live2D ([99e4310](https://github.com/andrew001s/SandyFront/commit/99e4310eb3fe1c8dbd4fc147ff34f5683dded2e3))
+* ✨ mejorar la inicialización de PostHog y simplificar el manejo de errores ([3564598](https://github.com/andrew001s/SandyFront/commit/35645982e1d4d41aa9f4903a74181eebd1477645))
+* ✨ mejorar la lógica de colapso y la accesibilidad en el sidebar ([a288987](https://github.com/andrew001s/SandyFront/commit/a28898756bc44f2bf99823f1fa04b2abf34c6d7a))
+* **analytics:** track successful AI responses and VTuber starts ([9f2a152](https://github.com/andrew001s/SandyFront/commit/9f2a152e96fd1fc05d086211c66531de3b88c7ca))
+* **analytics:** track successful AI responses and VTuber starts ([ee5b587](https://github.com/andrew001s/SandyFront/commit/ee5b5875032b5a6095c33250d70b9b723c8d98a8))
+
+
+### Bug Fixes
+
+* 🐛 Implement code changes to enhance functionality and improve performance ([ce27594](https://github.com/andrew001s/SandyFront/commit/ce27594ddfd3ddcc649827c30ed00542e89671b5))
+* harden PostHog activation instrumentation ([1955f45](https://github.com/andrew001s/SandyFront/commit/1955f4510e3fd69d2c67aaf724cbc3d24cdbeaa1))
+
 ### [0.2.7](https://github.com/andrew001s/SandyFront/compare/v0.2.2...v0.2.7) (2026-11-08)
 
 
