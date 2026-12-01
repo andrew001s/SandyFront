@@ -675,6 +675,8 @@ export function ChatWidgetCreator() {
 									<Image
 										alt=''
 										src={imagePreviewUrl}
+										width={imageSize}
+										height={imageSize}
 										unoptimized
 										style={{
 											...iconPositions.find(({ id }) => id === iconPosition)?.style,

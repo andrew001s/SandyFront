@@ -6,7 +6,7 @@ import { Heart, Sparkles, Star } from 'lucide-react';
 import Image from 'next/image';
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 
-type ChatLine = { id: string; username: string; text: string };
+type ChatLine = { id: string; username: string; text: string; role: string | null };
 type PublicWidgetResponse = { widget: SavedChatWidget };
 type StreamTokenResponse = { token: string };
 
@@ -25,12 +25,29 @@ const fontFamilies: Record<NonNullable<SavedChatWidget['fontStyle']>, string> = 
 	unbounded: 'var(--font-unbounded)',
 };
 
-function parseChatLine(line: string, id: string): ChatLine | null {
+function parseChatLine(line: string, id: string, role: string | null): ChatLine | null {
 	const separator = line.indexOf(':');
 	if (separator < 1) return null;
 	const username = line.slice(0, separator).trim();
 	const text = line.slice(separator + 1).trim();
-	return username && text ? { id, username, text } : null;
+	return username && text ? { id, username, text, role } : null;
+}
+
+function getRoleLabel(role: string | null): string | null {
+	if (!role) return null;
+	switch (role.toLowerCase()) {
+		case 'moderator':
+		case 'mod':
+			return 'Moderador';
+		case 'subscriber':
+			return 'Suscriptora';
+		case 'vip':
+			return 'VIP';
+		case 'broadcaster':
+			return 'Creador';
+		default:
+			return role;
+	}
 }
 
 export function PublicChatWidgetOverlay({ accessToken }: { accessToken: string }) {
@@ -48,6 +65,8 @@ export function PublicChatWidgetOverlay({ accessToken }: { accessToken: string }
 		let source: EventSource | null = null;
 		let retryTimer: ReturnType<typeof setTimeout> | undefined;
 		let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+		let listenerRetryTimer: ReturnType<typeof setTimeout> | undefined;
+		let listenersStarted = false;
 
 		const loadWidget = async () => {
 			const response = await fetch(
@@ -60,9 +79,22 @@ export function PublicChatWidgetOverlay({ accessToken }: { accessToken: string }
 			if (!cancelled) setWidget(data.widget);
 		};
 
+		const startChatListeners = async () => {
+			// Chat overlay needs incoming messages even while the avatar/emission
+			// services are stopped. This endpoint starts platform readers only.
+			const response = await fetch(
+				`${getBackendUrl()}/chat-widgets/public/${encodeURIComponent(accessToken)}/start-listeners`,
+				{ method: 'POST', cache: 'no-store', credentials: 'omit' },
+			);
+			if (!response.ok) return;
+			const result = (await response.json()) as { listeners?: Record<string, string> };
+			listenersStarted = Object.values(result.listeners ?? {}).includes('listening');
+		};
+
 		const openStream = async () => {
 			const id = ++connectionId.current;
 			try {
+				if (!listenersStarted) await startChatListeners();
 				const response = await fetch(
 					`${getBackendUrl()}/chat-widgets/public/${encodeURIComponent(accessToken)}/stream-token`,
 					{ cache: 'no-store', credentials: 'omit' },
@@ -80,17 +112,41 @@ export function PublicChatWidgetOverlay({ accessToken }: { accessToken: string }
 					source = null;
 					void openStream();
 				}, 45_000);
-				eventSource.addEventListener('speech', (event) => {
+				if (!listenersStarted) {
+					const retryListener = async () => {
+						if (cancelled || listenersStarted) return;
+						try {
+							await startChatListeners();
+						} catch {
+							// Keep retrying until at least one platform chat listener is ready.
+						}
+						if (!listenersStarted && !cancelled) {
+							listenerRetryTimer = setTimeout(() => void retryListener(), 10_000);
+						}
+					};
+					listenerRetryTimer = setTimeout(() => void retryListener(), 10_000);
+				}
+				eventSource.addEventListener('chat_widget_message', (event) => {
 					try {
 						const payload = JSON.parse((event as MessageEvent<string>).data) as {
-							metadata?: { messages?: unknown };
+							metadata?: { messages?: unknown; message_roles?: unknown };
 							id?: string;
 						};
 						const chatLines = payload.metadata?.messages;
 						if (!Array.isArray(chatLines)) return;
+						const messageRoles = Array.isArray(payload.metadata?.message_roles)
+							? payload.metadata.message_roles
+							: [];
 						const incoming = chatLines
-							.filter((line): line is string => typeof line === 'string')
-							.map((line, index) => parseChatLine(line, `${payload.id ?? Date.now()}-${index}`))
+							.map((line, index) =>
+								typeof line === 'string'
+									? parseChatLine(
+											line,
+											`${payload.id ?? Date.now()}-${index}`,
+											typeof messageRoles[index] === 'string' ? messageRoles[index] : null,
+										)
+									: null,
+							)
 							.filter((line): line is ChatLine => line !== null);
 						if (incoming.length) setMessages((current) => [...current, ...incoming].slice(-6));
 					} catch {
@@ -119,6 +175,7 @@ export function PublicChatWidgetOverlay({ accessToken }: { accessToken: string }
 			connectionId.current += 1;
 			if (retryTimer) clearTimeout(retryTimer);
 			if (refreshTimer) clearTimeout(refreshTimer);
+			if (listenerRetryTimer) clearTimeout(listenerRetryTimer);
 			source?.close();
 			document.documentElement.style.background = previousHtmlBackground;
 			document.body.style.background = previousBodyBackground;
@@ -194,6 +251,17 @@ export function PublicChatWidgetOverlay({ accessToken }: { accessToken: string }
 							<strong style={{ color: widget.usernameColor ?? widget.accentColor }}>
 								{message.username}
 							</strong>
+							{getRoleLabel(message.role) && (
+								<span
+									className='rounded px-1.5 py-0.5 font-semibold text-white text-xs'
+									style={{
+										backgroundColor:
+											widget.roleColors?.[getRoleLabel(message.role) ?? ''] ?? widget.accentColor,
+									}}
+								>
+									{getRoleLabel(message.role)}
+								</span>
+							)}
 							{widget.pronouns && widget.pronouns !== 'none' && (
 								<span className='opacity-75'>({widget.pronouns})</span>
 							)}
