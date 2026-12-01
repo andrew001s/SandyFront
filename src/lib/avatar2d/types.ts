@@ -25,6 +25,21 @@ export interface Avatar2dTransform {
 	rotation: number;
 }
 
+export interface Avatar2dFaceTracking {
+	angleX: number;
+	angleY: number;
+	angleZ: number;
+	eyeLOpen: number;
+	eyeROpen: number;
+	eyeBallX: number;
+	eyeBallY: number;
+	browLY: number;
+	browRY: number;
+	smile: number;
+	mouthOpen: number;
+	vowel: number;
+}
+
 export interface PngTuberConfig {
 	sprites: Record<PngTuberSpriteKey, string>;
 	activeEmotion: string;
@@ -74,6 +89,7 @@ export type Avatar2dSyncMessage =
 	| { type: 'live2dExpression'; expression: string | null; expressions?: string[] }
 	| { type: 'live2dExpressionIntensities'; intensities: Record<string, number> }
 	| { type: 'mouth'; mouthOpenY: number; mouthForm: number }
+	| { type: 'faceTracking'; frame: Avatar2dFaceTracking | null }
 	| { type: 'eyeTracking'; enabled: boolean }
 	| { type: 'requestState' }
 	| {

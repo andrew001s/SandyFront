@@ -12,6 +12,7 @@ import { Live2dExpressionsPanel } from '@/containers/avatar/components/2d/Live2d
 import { Live2dRenderer } from '@/containers/avatar/components/2d/Live2dRenderer';
 import { LivlivExpressionsPanel } from '@/containers/avatar/components/2d/LivlivExpressionsPanel';
 import { LivlivRenderer } from '@/containers/avatar/components/2d/LivlivRenderer';
+import { LocalAvatarTrackingPanel } from '@/containers/avatar/components/2d/LocalAvatarTrackingPanel';
 import { PngTuberRenderer } from '@/containers/avatar/components/2d/PngTuberRenderer';
 import {
 	type AutomaticReactionSelection,
@@ -417,6 +418,9 @@ export function Avatar2dCanvas({
 							isHudVisible &&
 							(!externalAvatar || ['microphone', 'services', 'features'].includes(activeTool)) && (
 								<>
+									{activeTool === 'tracking' && currentMode === 'live2d' && !externalAvatar && (
+										<LocalAvatarTrackingPanel onClose={() => setActiveTool(null)} />
+									)}
 									{activeTool === 'automaticReactions' && automaticReactions && (
 										<motion.div
 											initial={{ opacity: 0, scale: 0.96, x: 20 }}

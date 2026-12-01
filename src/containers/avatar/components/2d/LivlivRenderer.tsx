@@ -37,6 +37,8 @@ export function LivlivRenderer({
 		let resizeObserver: ResizeObserver | undefined;
 		let loadSelectedFile: ((event: Event) => void) | undefined;
 		let unsubscribeMouth: (() => void) | undefined;
+		let unsubscribeFaceTracking: (() => void) | undefined;
+		let initialIdle = true;
 		const canvas = canvasRef.current;
 		if (!canvas) return;
 		void (async () => {
@@ -52,9 +54,41 @@ export function LivlivRenderer({
 					renderWhenHidden: !interactive,
 				});
 				playerRef.current = player;
+				initialIdle = player.idle;
 				unsubscribeMouth = avatar2dManager.subscribeMouthParams((mouthOpenY, mouthForm) => {
 					player.params.mouthOpen = mouthOpenY;
 					player.params.vowel = mouthForm;
+				});
+				unsubscribeFaceTracking = avatar2dManager.subscribeFaceTracking((frame) => {
+					if (frame) {
+						player.idle = false;
+						Object.assign(player.params, {
+							angleX: frame.angleX * 30,
+							angleY: frame.angleY * 30,
+							angleZ: frame.angleZ * 30,
+							eyeLOpen: frame.eyeLOpen,
+							eyeROpen: frame.eyeROpen,
+							eyeBallX: frame.eyeBallX,
+							eyeBallY: frame.eyeBallY,
+							browLY: frame.browLY,
+							browRY: frame.browRY,
+							smile: frame.smile,
+						});
+					} else {
+						player.idle = initialIdle;
+						Object.assign(player.params, {
+							angleX: 0,
+							angleY: 0,
+							angleZ: 0,
+							eyeLOpen: 1,
+							eyeROpen: 1,
+							eyeBallX: 0,
+							eyeBallY: 0,
+							browLY: 0,
+							browRY: 0,
+							smile: 0,
+						});
+					}
 				});
 				loadSelectedFile = async (event: Event) => {
 					const file = (event as CustomEvent<File>).detail;
@@ -116,6 +150,7 @@ export function LivlivRenderer({
 			resizeObserver?.disconnect();
 			if (loadSelectedFile) window.removeEventListener('sandy:livliv-load', loadSelectedFile);
 			unsubscribeMouth?.();
+			unsubscribeFaceTracking?.();
 			playerRef.current?.dispose();
 			playerRef.current = null;
 		};

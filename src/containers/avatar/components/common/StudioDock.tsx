@@ -14,6 +14,7 @@ import {
 	Minimize2,
 	Palette,
 	Power,
+	ScanFace,
 	SlidersHorizontal,
 	Smile,
 	Sparkles,
@@ -39,6 +40,7 @@ export type StudioActiveTool =
 	| 'microphone'
 	| 'services'
 	| 'features'
+	| 'tracking'
 	| null;
 export interface StudioDockProps {
 	mode: StudioAvatarMode;
@@ -199,6 +201,19 @@ export function StudioDock({
 					</DockTooltip>
 				))}
 			</div>
+			{!serviceControlsOnly && mode === 'live2d' && (
+				<DockTooltip label='Seguimiento facial local' side={side}>
+					<button
+						type='button'
+						aria-label='Seguimiento facial local'
+						aria-pressed={activeTool === 'tracking'}
+						onClick={() => toggle('tracking')}
+						className={buttonClass(activeTool === 'tracking')}
+					>
+						<ScanFace className='size-4.5' />
+					</button>
+				</DockTooltip>
+			)}
 			<div className='flex min-h-0 min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-contain [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin] md:w-full md:flex-auto md:flex-col md:overflow-y-auto md:overflow-x-hidden [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar]:size-1'>
 				{groups
 					.filter((group) => !serviceControlsOnly || group.tourId === 'studio-tour-controls')
