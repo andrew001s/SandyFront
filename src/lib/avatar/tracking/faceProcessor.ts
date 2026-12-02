@@ -81,6 +81,8 @@ export class FaceTrackingProcessor {
 		}
 
 		const baseline = this.calibration;
+		const collectingCalibration =
+			this.calibrationSamples.length > 0 && this.calibrationSamples.length < 30;
 		const calibrated: Avatar2dFaceTracking = baseline
 			? {
 					...frame,
@@ -98,7 +100,17 @@ export class FaceTrackingProcessor {
 								}
 							: frame.headRotation,
 				}
-			: frame;
+			: collectingCalibration
+				? {
+						...frame,
+						angleX: 0,
+						angleY: 0,
+						angleZ: 0,
+						eyeBallX: 0,
+						eyeBallY: 0,
+						headRotation: frame.headRotation ? { pitch: 0, yaw: 0, roll: 0 } : undefined,
+					}
+				: frame;
 		if (this.mirrorX) {
 			calibrated.angleX *= -1;
 			calibrated.eyeBallX *= -1;

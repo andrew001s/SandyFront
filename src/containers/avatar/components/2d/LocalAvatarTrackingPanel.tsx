@@ -156,6 +156,7 @@ export function LocalAvatarTrackingPanel({
 	const [detectedHandSides, setDetectedHandSides] = useState<Array<'left' | 'right'>>([]);
 	const [calibrating, setCalibrating] = useState(false);
 	const [calibrationProgress, setCalibrationProgress] = useState(0);
+	const [calibrationComplete, setCalibrationComplete] = useState(false);
 	const [trackingDelegate, setTrackingDelegate] = useState('');
 	const [optionalErrors, setOptionalErrors] = useState<Record<string, string>>({});
 	const [sensitivity, setSensitivity] = useState(1);
@@ -403,7 +404,11 @@ export function LocalAvatarTrackingPanel({
 					setCameraStatus('active');
 				}
 				setCalibrationProgress(faceProcessorRef.current.calibrationProgress);
-				setCalibrating(faceProcessorRef.current.isCalibrating);
+				const isCalibrating = faceProcessorRef.current.isCalibrating;
+				setCalibrating(isCalibrating);
+				if (!isCalibrating && faceProcessorRef.current.calibrationProgress === 1) {
+					setCalibrationComplete(true);
+				}
 			}
 			if (target === 'vrm' && 'pose' in frame) {
 				const landmarks = frame.pose ?? [];
@@ -574,12 +579,19 @@ export function LocalAvatarTrackingPanel({
 
 	const calibrateCenter = () => {
 		const rawFrame = rawFaceFrameRef.current;
-		if (!rawFrame) return;
+		if (!rawFrame || calibrating) return;
+		setCalibrationComplete(false);
 		faceFrameRef.current = neutralFace;
+		publishFaceFrame(neutralFace);
 		faceProcessorRef.current.beginCalibration();
 		setCalibrationProgress(0);
 		setCalibrating(true);
 	};
+	useEffect(() => {
+		if (!calibrationComplete) return;
+		const timeout = window.setTimeout(() => setCalibrationComplete(false), 2200);
+		return () => window.clearTimeout(timeout);
+	}, [calibrationComplete]);
 	const updateSensitivity = (value: number) => {
 		setSensitivity(value);
 		faceProcessorRef.current.setSensitivity(value);
@@ -747,14 +759,27 @@ export function LocalAvatarTrackingPanel({
 						<button
 							type='button'
 							onClick={calibrateCenter}
-							disabled={!faceFrameRef.current}
+							disabled={!faceFrameRef.current || calibrating}
 							className='flex min-h-9 items-center justify-center gap-2 rounded-md border border-border px-3 font-medium text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40'
-							title='Promediar 30 fotogramas para centrar la cabeza'
+							title='Mantén la cabeza quieta para calibrar su posición neutral'
 						>
-							<RotateCcw className='size-3.5' />
-							{calibrating ? `${Math.round(calibrationProgress * 100)}%` : 'Centrar'}
+							{calibrating ? (
+								<Loader2 className='size-3.5 animate-spin' />
+							) : (
+								<RotateCcw className='size-3.5' />
+							)}
+							{calibrating
+								? `Calibrando ${Math.round(calibrationProgress * 100)}%`
+								: calibrationComplete
+									? 'Centrado'
+									: 'Centrar'}
 						</button>
 					</div>
+					{calibrating && (
+						<p className='text-[11px] text-muted-foreground'>
+							Mira al frente y mantén la cabeza quieta unos segundos.
+						</p>
+					)}
 					<label className='block space-y-1.5 text-xs' htmlFor='tracking-sensitivity'>
 						<span className='flex items-center justify-between'>
 							<span>Sensibilidad de cabeza y mirada</span>
