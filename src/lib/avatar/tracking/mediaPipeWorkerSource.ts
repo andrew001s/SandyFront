@@ -53,6 +53,10 @@ export class MediaPipeWorkerSource implements TrackingSourceAdapter {
 		this.worker?.postMessage({ type: 'configure', features });
 	}
 
+	public setDiagnostics(enabled: boolean): void {
+		this.worker?.postMessage({ type: 'diagnostics', enabled });
+	}
+
 	public process(bitmap: ImageBitmap, timestamp: number): boolean {
 		if (!this.worker || !this.isReady || this.pending) return false;
 		this.pending = true;

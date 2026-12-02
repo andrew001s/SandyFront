@@ -4,10 +4,13 @@ import { Switch } from '@/components/ui/switch';
 import { FaceTrackingProcessor } from '@/lib/avatar/tracking/faceProcessor';
 import { trackingSourceRegistry } from '@/lib/avatar/tracking/sourceRegistry';
 import type {
+	TrackingDiagnostics,
 	TrackingFrame,
 	TrackingHand,
 	TrackingLandmark,
+	TrackingPerformance,
 	TrackingSourceStatus,
+	TrackingVariationMeasurement,
 } from '@/lib/avatar/tracking/types';
 import { vrmManager } from '@/lib/avatar/vrmManager';
 import { avatar2dManager } from '@/lib/avatar2d/avatar2dManager';
@@ -77,8 +80,71 @@ function mirrorLandmarks(landmarks: TrackingLandmark[], width: number): Tracking
 function mirrorTrackedHands(hands: TrackingHand[], width: number): TrackingHand[] {
 	return hands.map((hand) => ({
 		side: hand.side === 'left' ? 'right' : 'left',
+		handednessConfidence: hand.handednessConfidence,
 		landmarks: hand.landmarks.map((point) => ({ ...point, x: width - point.x })),
 	}));
+}
+
+function getDiagnosticJointRows(diagnostics: TrackingDiagnostics | null) {
+	const rows: Array<{
+		name: string;
+		confidence: number | null;
+		confidenceLabel: 'articulación' | 'lado';
+		offset: number | null;
+		jitter: TrackingVariationMeasurement | null;
+	}> = [];
+	const poseJoints = [
+		['Hombro izq.', 11],
+		['Codo izq.', 13],
+		['Muñeca izq.', 15],
+		['Hombro der.', 12],
+		['Codo der.', 14],
+		['Muñeca der.', 16],
+	] as const;
+	const poseJitterKeys = [
+		'shoulderLeft',
+		'elbowLeft',
+		'wristLeft',
+		'shoulderRight',
+		'elbowRight',
+		'wristRight',
+	];
+	for (const [rowIndex, [name, index]] of poseJoints.entries()) {
+		const raw = diagnostics?.pose?.raw[index];
+		const filtered = diagnostics?.pose?.filtered[index];
+		const confidence = raw?.visibility ?? raw?.presence;
+		rows.push({
+			name,
+			confidence: confidence === undefined ? null : confidence,
+			confidenceLabel: 'articulación',
+			offset: raw && filtered ? Math.hypot(raw.x - filtered.x, raw.y - filtered.y) : null,
+			jitter: diagnostics?.pose?.jitterRms[poseJitterKeys[rowIndex]] ?? null,
+		});
+	}
+	for (const [index, filteredHand] of diagnostics?.hands?.filtered.entries() ?? []) {
+		const raw = diagnostics?.hands?.raw[index];
+		for (const [name, landmark] of [
+			['Muñeca', 0],
+			['Punta índice', 8],
+		] as const) {
+			const rawPoint = raw?.[landmark];
+			const filteredPoint = filteredHand.landmarks[landmark];
+			rows.push({
+				name: `${filteredHand.side === 'left' ? 'Mano izq.' : 'Mano der.'} · ${name.toLowerCase()}`,
+				confidence: filteredHand.handednessConfidence ?? null,
+				confidenceLabel: 'lado',
+				jitter:
+					diagnostics?.hands?.jitterRms[
+						`${filteredHand.side}-${name === 'Muñeca' ? 'wrist' : 'indexTip'}`
+					] ?? null,
+				offset:
+					rawPoint && filteredPoint
+						? Math.hypot(rawPoint.x - filteredPoint.x, rawPoint.y - filteredPoint.y)
+						: null,
+			});
+		}
+	}
+	return rows;
 }
 
 const neutralFace: Avatar2dFaceTracking = {
@@ -123,19 +189,24 @@ export function LocalAvatarTrackingPanel({
 	const trackingCanvasRef = useRef<HTMLCanvasElement | null>(null);
 	const trackingOverlayRef = useRef({
 		face: [] as TrackingLandmark[],
+		rawFace: [] as TrackingLandmark[],
 		faceConnections: [] as Array<[number, number]>,
 		pose: [] as TrackingLandmark[],
+		rawPose: [] as TrackingLandmark[],
 		hands: [] as TrackingHand[],
+		rawHands: [] as TrackingLandmark[][],
 		width: 0,
 		height: 0,
 	});
 	const bodyMirrorRef = useRef(true);
 	const privacyPreviewRef = useRef(false);
+	const diagnosticsEnabledRef = useRef(false);
 	const cameraStreamRef = useRef<MediaStream | null>(null);
 	const cameraSourceRef = useRef<ReturnType<typeof trackingSourceRegistry.create> | null>(null);
 	const cameraFrameRequestRef = useRef<number | null>(null);
 	const enabledFeaturesRef = useRef({ pose: false, hands: false });
 	const lastVideoTimeRef = useRef(-1);
+	const lastDiagnosticsUiUpdateRef = useRef(0);
 	const faceProcessorRef = useRef(new FaceTrackingProcessor());
 	const faceFrameRef = useRef<Avatar2dFaceTracking | null>(null);
 	const rawFaceFrameRef = useRef<Avatar2dFaceTracking | null>(null);
@@ -150,7 +221,9 @@ export function LocalAvatarTrackingPanel({
 	const [microphoneLevel, setMicrophoneLevel] = useState(0);
 	const [error, setError] = useState<string | null>(null);
 	const [poseEnabled, setPoseEnabled] = useState(false);
+	const [poseModel, setPoseModel] = useState<'lite' | 'full'>('lite');
 	const [armTrackingStatus, setArmTrackingStatus] = useState<ArmTrackingStatus>('off');
+	const [missingArmSegments, setMissingArmSegments] = useState<string[]>([]);
 	const [handsEnabled, setHandsEnabled] = useState(false);
 	const [handsDetected, setHandsDetected] = useState(0);
 	const [detectedHandSides, setDetectedHandSides] = useState<Array<'left' | 'right'>>([]);
@@ -158,6 +231,9 @@ export function LocalAvatarTrackingPanel({
 	const [calibrationProgress, setCalibrationProgress] = useState(0);
 	const [calibrationComplete, setCalibrationComplete] = useState(false);
 	const [trackingDelegate, setTrackingDelegate] = useState('');
+	const [trackingPerformance, setTrackingPerformance] = useState<TrackingPerformance>({});
+	const [trackingDiagnostics, setTrackingDiagnostics] = useState<TrackingDiagnostics | null>(null);
+	const [diagnosticsEnabled, setDiagnosticsEnabled] = useState(false);
 	const [optionalErrors, setOptionalErrors] = useState<Record<string, string>>({});
 	const [sensitivity, setSensitivity] = useState(1);
 	const [mirrorHorizontal, setMirrorHorizontal] = useState(true);
@@ -240,6 +316,19 @@ export function LocalAvatarTrackingPanel({
 				const overlay = trackingOverlayRef.current;
 				drawConnections(overlay.face, overlay.faceConnections, '#70f4dfbb');
 				drawConnections(overlay.pose, POSE_CONNECTIONS, '#f2db69');
+				if (diagnosticsEnabledRef.current) {
+					const drawRawPoints = (points: TrackingLandmark[], color: string, radius: number) => {
+						context.fillStyle = color;
+						for (const point of points) {
+							context.beginPath();
+							context.arc(point.x, point.y, radius / scale, 0, Math.PI * 2);
+							context.fill();
+						}
+					};
+					drawRawPoints(overlay.rawFace, '#57d9ff99', 1.3);
+					drawRawPoints(overlay.rawPose, '#57d9ff', 3);
+					for (const points of overlay.rawHands) drawRawPoints(points, '#57d9ff', 3);
+				}
 				for (const hand of overlay.hands) {
 					drawConnections(hand.landmarks, HAND_CONNECTIONS, '#ff75ca');
 					context.fillStyle = '#fff0fa';
@@ -308,12 +397,17 @@ export function LocalAvatarTrackingPanel({
 		}
 		trackingOverlayRef.current = {
 			face: [],
+			rawFace: [],
 			faceConnections: trackingOverlayRef.current.faceConnections,
 			pose: [],
+			rawPose: [],
 			hands: [],
+			rawHands: [],
 			width: 0,
 			height: 0,
 		};
+		setTrackingDiagnostics(null);
+		setTrackingPerformance({});
 		faceProcessorRef.current.reset();
 		setCalibrationProgress(0);
 		setCalibrating(false);
@@ -378,6 +472,19 @@ export function LocalAvatarTrackingPanel({
 
 	const handleTrackingFrame = useCallback(
 		(frame: TrackingFrame) => {
+			const now = performance.now();
+			const updateDiagnosticsUi = now - lastDiagnosticsUiUpdateRef.current >= 300;
+			if (updateDiagnosticsUi) lastDiagnosticsUiUpdateRef.current = now;
+			if (frame.performance && updateDiagnosticsUi) {
+				setTrackingPerformance((current) => ({
+					faceFps: frame.performance?.faceFps ?? current.faceFps,
+					poseFps: frame.performance?.poseFps ?? current.poseFps,
+					handsFps: frame.performance?.handsFps ?? current.handsFps,
+					faceInferenceMs: frame.performance?.faceInferenceMs ?? current.faceInferenceMs,
+					poseInferenceMs: frame.performance?.poseInferenceMs ?? current.poseInferenceMs,
+					handsInferenceMs: frame.performance?.handsInferenceMs ?? current.handsInferenceMs,
+				}));
+			}
 			const overlay = trackingOverlayRef.current;
 			overlay.width = frame.imageWidth ?? overlay.width;
 			overlay.height = frame.imageHeight ?? overlay.height;
@@ -385,6 +492,17 @@ export function LocalAvatarTrackingPanel({
 			if (frame.faceMeshConnections) overlay.faceConnections = frame.faceMeshConnections;
 			if ('pose' in frame) overlay.pose = frame.pose ?? [];
 			if ('hands' in frame) overlay.hands = frame.hands ?? [];
+			if (frame.diagnostics) {
+				if (updateDiagnosticsUi) {
+					setTrackingDiagnostics((current) => ({
+						...current,
+						...frame.diagnostics,
+					}));
+				}
+				if (frame.diagnostics.face) overlay.rawFace = frame.diagnostics.face.raw;
+				if (frame.diagnostics.pose) overlay.rawPose = frame.diagnostics.pose.raw;
+				if (frame.diagnostics.hands) overlay.rawHands = frame.diagnostics.hands.raw;
+			}
 			if ('face' in frame) {
 				const incoming = frame.face ?? null;
 				rawFaceFrameRef.current = incoming;
@@ -412,16 +530,29 @@ export function LocalAvatarTrackingPanel({
 			}
 			if (target === 'vrm' && 'pose' in frame) {
 				const landmarks = frame.pose ?? [];
-				const visibleArms = [
-					[11, 13, 15],
-					[12, 14, 16],
-				].filter((indices) =>
-					indices.every((index) => {
-						const point = landmarks[index];
-						return point && (point.visibility ?? point.presence ?? 1) >= 0.35;
+				const isJointVisible = (index: number) => {
+					const point = landmarks[index];
+					return point && (point.visibility ?? point.presence ?? 1) >= 0.35;
+				};
+				const armSegments = [
+					{ upper: [11, 13], lower: [13, 15] },
+					{ upper: [12, 14], lower: [14, 16] },
+				].map(({ upper, lower }) => ({
+					upper: upper.every(isJointVisible),
+					lower: lower.every(isJointVisible),
+				}));
+				const completeArms = armSegments.filter(({ upper, lower }) => upper && lower).length;
+				const anySegment = armSegments.some(({ upper, lower }) => upper || lower);
+				setMissingArmSegments(
+					armSegments.flatMap(({ upper, lower }, index) => {
+						const side = index === 0 ? 'izquierdo' : 'derecho';
+						return [
+							...(!upper ? [`brazo superior ${side}`] : []),
+							...(!lower ? [`antebrazo/muñeca ${side}`] : []),
+						];
 					}),
-				).length;
-				setArmTrackingStatus(visibleArms === 2 ? 'ready' : visibleArms === 1 ? 'partial' : 'none');
+				);
+				setArmTrackingStatus(completeArms === 2 ? 'ready' : anySegment ? 'partial' : 'none');
 				vrmManager.setPoseTracking(
 					bodyMirrorRef.current && frame.imageWidth
 						? mirrorLandmarks(landmarks, frame.imageWidth)
@@ -451,6 +582,15 @@ export function LocalAvatarTrackingPanel({
 			}
 			setTrackingDelegate(status.features?.delegate ?? '');
 			setOptionalErrors(status.features?.errors ?? {});
+			if (status.features) {
+				enabledFeaturesRef.current = {
+					pose: Boolean(status.features.pose),
+					hands: Boolean(status.features.hands),
+				};
+				setPoseEnabled(Boolean(status.features.pose));
+				setHandsEnabled(Boolean(status.features.hands));
+				if (status.features.poseModel) setPoseModel(status.features.poseModel);
+			}
 			if (status.type === 'ready') setCameraStatus('active');
 		},
 		[stopCamera],
@@ -485,8 +625,10 @@ export function LocalAvatarTrackingPanel({
 			cameraSourceRef.current = source;
 			await source.start(handleTrackingFrame, handleSourceStatus, {
 				face: true,
+				poseModel,
 				...enabledFeaturesRef.current,
 			});
+			source.setDiagnostics?.(diagnosticsEnabledRef.current);
 
 			const capture = async () => {
 				const video = videoRef.current;
@@ -600,6 +742,15 @@ export function LocalAvatarTrackingPanel({
 		setMirrorHorizontal(value);
 		faceProcessorRef.current.setMirrorX(value);
 	};
+	const updateDiagnostics = (value: boolean) => {
+		diagnosticsEnabledRef.current = value;
+		setDiagnosticsEnabled(value);
+		setTrackingDiagnostics(null);
+		trackingOverlayRef.current.rawFace = [];
+		trackingOverlayRef.current.rawPose = [];
+		trackingOverlayRef.current.rawHands = [];
+		cameraSourceRef.current?.setDiagnostics?.(value);
+	};
 
 	const updateFeature = (feature: 'pose' | 'hands', enabled: boolean) => {
 		const next = { ...enabledFeaturesRef.current, [feature]: enabled };
@@ -607,19 +758,38 @@ export function LocalAvatarTrackingPanel({
 		if (feature === 'pose') {
 			setPoseEnabled(enabled);
 			setArmTrackingStatus(enabled ? 'searching' : 'off');
-			if (!enabled) trackingOverlayRef.current.pose = [];
+			if (!enabled) {
+				trackingOverlayRef.current.pose = [];
+				trackingOverlayRef.current.rawPose = [];
+			}
 		} else {
 			setHandsEnabled(enabled);
 			setHandsDetected(0);
 			setDetectedHandSides([]);
-			if (!enabled) trackingOverlayRef.current.hands = [];
+			if (!enabled) {
+				trackingOverlayRef.current.hands = [];
+				trackingOverlayRef.current.rawHands = [];
+			}
 		}
 		if (cameraSourceRef.current?.ready) {
-			cameraSourceRef.current.setFeatures({ face: true, ...next });
+			cameraSourceRef.current.setFeatures({ face: true, ...next, poseModel });
 			if (target === 'vrm' && !enabled) {
 				if (feature === 'pose') vrmManager.setPoseTracking(null);
 				else vrmManager.setHandTracking(null);
 			}
+		}
+	};
+
+	const updatePoseModel = (model: 'lite' | 'full') => {
+		setPoseModel(model);
+		setArmTrackingStatus(poseEnabled ? 'searching' : 'off');
+		if (poseEnabled) vrmManager.setPoseTracking(null);
+		if (cameraSourceRef.current?.ready) {
+			cameraSourceRef.current.setFeatures({
+				face: true,
+				...enabledFeaturesRef.current,
+				poseModel: model,
+			});
 		}
 	};
 
@@ -633,6 +803,7 @@ export function LocalAvatarTrackingPanel({
 					: cameraStatus === 'error'
 						? 'No se pudo activar la cámara'
 						: 'Cámara apagada';
+	const diagnosticJointRows = getDiagnosticJointRows(trackingDiagnostics);
 
 	return (
 		<section
@@ -732,6 +903,102 @@ export function LocalAvatarTrackingPanel({
 							</span>
 						</span>
 					</label>
+					<section className='space-y-2 rounded-md border border-border/70 bg-background/50 p-2.5'>
+						<label
+							className='flex items-center justify-between gap-3 text-xs'
+							htmlFor='tracking-diagnostics'
+						>
+							<span>
+								<span className='block font-medium'>Diagnóstico local</span>
+								<span className='text-muted-foreground'>Puntos crudos, confianza y pérdidas.</span>
+							</span>
+							<Switch
+								id='tracking-diagnostics'
+								checked={diagnosticsEnabled}
+								onCheckedChange={updateDiagnostics}
+								aria-label='Activar diagnóstico local de tracking'
+							/>
+						</label>
+						{diagnosticsEnabled && (
+							<>
+								<div className='flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground'>
+									<span>
+										<i className='mr-1 inline-block size-2 rounded-full bg-sky-300' />
+										Crudo
+									</span>
+									<span>
+										<i className='mr-1 inline-block size-2 rounded-full bg-amber-300' />
+										Suavizado
+									</span>
+								</div>
+								<p className='text-[10px] text-muted-foreground'>
+									Variación RMS en una ventana de 0,25–1 s, según la frecuencia real. Mantén la
+									articulación quieta para estimar jitter; “—” indica confianza baja o muestras
+									insuficientes.
+								</p>
+								<p className='text-[10px] text-muted-foreground'>
+									Pérdidas acumuladas · cara {trackingDiagnostics?.face?.misses ?? 0}
+									{target === 'vrm' &&
+										poseEnabled &&
+										` · brazos ${trackingDiagnostics?.pose?.misses ?? 0}`}
+									{target === 'vrm' &&
+										handsEnabled &&
+										` · manos ${trackingDiagnostics?.hands?.misses ?? 0}`}
+								</p>
+								{((target === 'vrm' && poseEnabled) || (target === 'vrm' && handsEnabled)) && (
+									<p className='text-[10px] text-muted-foreground'>
+										Confianza ·{' '}
+										{target === 'vrm' &&
+											poseEnabled &&
+											`articulaciones ${Math.round((trackingDiagnostics?.pose?.confidence ?? 0) * 100)}%`}
+										{target === 'vrm' && poseEnabled && handsEnabled && ' · '}
+										{target === 'vrm' &&
+											handsEnabled &&
+											`lado de manos ${Math.round((trackingDiagnostics?.hands?.confidence ?? 0) * 100)}%`}
+									</p>
+								)}
+								{target === 'vrm' && handsEnabled && (
+									<p className='text-[10px] text-muted-foreground'>
+										Cambios de etiqueta de mano: {trackingDiagnostics?.hands?.sideChanges ?? 0}
+									</p>
+								)}
+								{diagnosticJointRows.length > 0 && (
+									<div className='max-h-32 overflow-y-auto rounded border border-border/60'>
+										<table className='w-full text-left text-[10px]'>
+											<thead className='sticky top-0 bg-muted text-muted-foreground'>
+												<tr>
+													<th className='px-1.5 py-1 font-medium'>Articulación</th>
+													<th className='px-1.5 py-1 font-medium'>Conf.</th>
+													<th className='px-1.5 py-1 text-right font-medium'>Δ px</th>
+													<th className='px-1.5 py-1 text-right font-medium'>RMS / ventana</th>
+												</tr>
+											</thead>
+											<tbody>
+												{diagnosticJointRows.map((row) => (
+													<tr key={row.name} className='border-border/50 border-t'>
+														<td className='px-1.5 py-1'>{row.name}</td>
+														<td className='px-1.5 py-1'>
+															{row.confidence === null
+																? '—'
+																: `${row.confidenceLabel === 'lado' ? 'lado ' : ''}${Math.round(row.confidence * 100)}%`}
+														</td>
+														<td className='px-1.5 py-1 text-right'>
+															{row.offset === null ? '—' : row.offset.toFixed(1)}
+														</td>
+														<td className='px-1.5 py-1 text-right'>
+															{row.jitter === null
+																? '—'
+																: `${row.jitter.rms.toFixed(2)} / ${(row.jitter.windowMs / 1000).toFixed(1)}s`}
+														</td>
+													</tr>
+												))}
+											</tbody>
+										</table>
+									</div>
+								)}
+							</>
+						)}
+					</section>
 					<div className='flex gap-2'>
 						{cameraStatus === 'idle' || cameraStatus === 'error' ? (
 							<button
@@ -810,6 +1077,24 @@ export function LocalAvatarTrackingPanel({
 							Procesamiento local {trackingDelegate}
 						</p>
 					)}
+					{(trackingPerformance.faceFps || trackingPerformance.faceInferenceMs) && (
+						<p className='text-[10px] text-muted-foreground'>
+							Rendimiento · cara {Math.round(trackingPerformance.faceFps ?? 0)} fps /{' '}
+							{(trackingPerformance.faceInferenceMs ?? 0).toFixed(0)} ms
+							{target === 'vrm' && poseEnabled && (
+								<>
+									· brazos {Math.round(trackingPerformance.poseFps ?? 0)} fps /{' '}
+									{(trackingPerformance.poseInferenceMs ?? 0).toFixed(0)} ms
+								</>
+							)}
+							{target === 'vrm' && handsEnabled && (
+								<>
+									· manos {Math.round(trackingPerformance.handsFps ?? 0)} fps /{' '}
+									{(trackingPerformance.handsInferenceMs ?? 0).toFixed(0)} ms
+								</>
+							)}
+						</p>
+					)}
 				</section>
 
 				{target === 'vrm' && (
@@ -843,13 +1128,33 @@ export function LocalAvatarTrackingPanel({
 								}}
 							/>
 						</label>
+						<label className='block space-y-1.5 text-xs' htmlFor='tracking-pose-model'>
+							<span className='block font-medium'>Modelo corporal</span>
+							<select
+								id='tracking-pose-model'
+								value={poseModel}
+								onChange={(event) => updatePoseModel(event.currentTarget.value as 'lite' | 'full')}
+								className='min-h-9 w-full rounded-md border border-border bg-background px-2 text-xs'
+							>
+								<option value='lite'>Lite · menor consumo</option>
+								<option value='full'>Full · compara precisión y consumo</option>
+							</select>
+							<span className='block text-[10px] text-muted-foreground'>
+								Al cambiar el modelo se recarga el tracking corporal. Compara FPS, confianza de
+								muñecas y estabilidad.
+							</span>
+						</label>
 						<label
 							className='flex items-center justify-between gap-3 text-xs'
 							htmlFor='tracking-pose'
 						>
 							<span>
 								<span className='block font-medium'>Brazos</span>
-								<span className='text-muted-foreground'>15 análisis por segundo</span>
+								<span className='text-muted-foreground'>
+									{trackingPerformance.poseFps
+										? `${Math.round(trackingPerformance.poseFps)} análisis por segundo`
+										: 'Hasta 15 análisis por segundo'}
+								</span>
 							</span>
 							<Switch
 								id='tracking-pose'
@@ -862,7 +1167,7 @@ export function LocalAvatarTrackingPanel({
 								{armTrackingStatus === 'ready'
 									? 'Ambos brazos detectados.'
 									: armTrackingStatus === 'partial'
-										? 'Solo detecto un brazo. Coloca ambos dentro del encuadre.'
+										? `Seguimiento parcial: ${missingArmSegments.join(', ')} con baja confianza. Aleja un poco la cámara y deja esas articulaciones visibles.`
 										: armTrackingStatus === 'searching'
 											? 'Encuadra hombros, codos y muñecas.'
 											: armTrackingStatus === 'camera-off'
@@ -878,8 +1183,8 @@ export function LocalAvatarTrackingPanel({
 								<span className='block font-medium'>Dedos</span>
 								<span className='text-muted-foreground'>
 									{handsEnabled
-										? `${handsDetected} ${handsDetected === 1 ? 'mano' : 'manos'}${detectedHandSides.length ? ` · ${detectedHandSides.join(' y ')}` : ''} · 24 análisis/s`
-										: '24 análisis por segundo'}
+										? `${handsDetected} ${handsDetected === 1 ? 'mano' : 'manos'}${detectedHandSides.length ? ` · ${detectedHandSides.join(' y ')}` : ''} · ${trackingPerformance.handsFps ? `${Math.round(trackingPerformance.handsFps)} análisis/s` : 'hasta 24 análisis/s'}`
+										: 'Hasta 24 análisis por segundo'}
 								</span>
 							</span>
 							<Switch

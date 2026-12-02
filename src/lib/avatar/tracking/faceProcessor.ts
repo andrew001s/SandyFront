@@ -25,13 +25,17 @@ export class FaceTrackingProcessor {
 				? new OneEuroFilter(4, 0.05)
 				: field === 'mouthOpen'
 					? new OneEuroFilter(2.2, 0.045)
-					: new OneEuroFilter(),
+					: field === 'angleX' || field === 'angleY' || field === 'angleZ'
+						? new OneEuroFilter(1, 0.01)
+						: field === 'eyeBallX' || field === 'eyeBallY'
+							? new OneEuroFilter(1.2, 0.02)
+							: new OneEuroFilter(),
 		]),
 	) as Record<(typeof FILTERED_FIELDS)[number], OneEuroFilter>;
 	private readonly rotationFilters = {
-		pitch: new OneEuroFilter(1.2, 0.035),
-		yaw: new OneEuroFilter(1.2, 0.035),
-		roll: new OneEuroFilter(1.2, 0.035),
+		pitch: new OneEuroFilter(1, 0.01),
+		yaw: new OneEuroFilter(1, 0.01),
+		roll: new OneEuroFilter(1, 0.01),
 	};
 	private calibrationSamples: Avatar2dFaceTracking[] = [];
 	private calibrationComplete = false;

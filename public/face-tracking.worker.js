@@ -16,13 +16,19 @@ const TASKS = {
 		options: { numHands: 2 },
 	},
 };
+const POSE_MODEL_URLS = {
+	lite: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+	full: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task',
+};
 const RATES_MS = { face: 1000 / 30, pose: 1000 / 15, hands: 1000 / 24 };
 
 let api = null;
 let fileset = null;
 let landmarkers = { face: null, pose: null, hands: null };
 let enabled = { face: true, pose: false, hands: false };
+let poseModel = 'lite';
 let lastRunAt = { face: 0, pose: 0, hands: 0 };
+let lastInferenceMs = { face: 0, pose: 0, hands: 0 };
 let delegate = 'CPU';
 let queue = Promise.resolve();
 let faceMeshConnections = [];
@@ -30,10 +36,55 @@ let faceMeshConnectionsSent = false;
 const landmarkFilterState = Object.create(null);
 let latestPoseForHandMatching = null;
 let latestPoseTimestamp = Number.NEGATIVE_INFINITY;
+let diagnosticsEnabled = false;
+let diagnosticCounters = {
+	faceMisses: 0,
+	poseMisses: 0,
+	handMisses: 0,
+	handSideChanges: 0,
+	lastHands: [],
+};
+let jitterSamples = Object.create(null);
 
 const clamp = (value, min = -1, max = 1) => Math.max(min, Math.min(max, value));
 
-function filterLandmarks(key, landmarks, timestamp) {
+function measureRecentRms(key, point, timestamp) {
+	if (!point || (point.visibility ?? point.presence ?? 1) < 0.35) {
+		delete jitterSamples[key];
+		return null;
+	}
+	let samples = jitterSamples[key];
+	if (!samples) {
+		samples = [];
+		jitterSamples[key] = samples;
+	}
+	samples.push({ x: point.x, y: point.y, timestamp });
+	while (samples.length && timestamp - samples[0].timestamp > 1000) samples.shift();
+	const measure = (windowSamples) => {
+		const meanX = windowSamples.reduce((sum, sample) => sum + sample.x, 0) / windowSamples.length;
+		const meanY = windowSamples.reduce((sum, sample) => sum + sample.y, 0) / windowSamples.length;
+		const deviations = windowSamples.map((sample) =>
+			Math.hypot(sample.x - meanX, sample.y - meanY),
+		);
+		return {
+			rms: Math.sqrt(
+				deviations.reduce((sum, deviation) => sum + deviation ** 2, 0) / deviations.length,
+			),
+			windowMs: windowSamples[windowSamples.length - 1].timestamp - windowSamples[0].timestamp,
+		};
+	};
+	const recentHalfSecond = samples.filter((sample) => timestamp - sample.timestamp <= 500);
+	if (
+		recentHalfSecond.length >= 4 &&
+		recentHalfSecond[recentHalfSecond.length - 1].timestamp - recentHalfSecond[0].timestamp >= 250
+	)
+		return measure(recentHalfSecond);
+	if (samples.length >= 4 && samples[samples.length - 1].timestamp - samples[0].timestamp >= 350)
+		return measure(samples);
+	return null;
+}
+
+function filterLandmarks(key, landmarks, timestamp, imageScale = null, velocityBeta = 0.01) {
 	let states = landmarkFilterState[key];
 	if (!states) {
 		states = [];
@@ -46,8 +97,10 @@ function filterLandmarks(key, landmarks, timestamp) {
 			states[index] = state;
 		}
 		const filtered = { ...point };
+		const confidence = Math.min(point.visibility ?? 1, point.presence ?? 1);
 		for (const axis of ['x', 'y', 'z']) {
-			const value = point[axis];
+			const scale = imageScale?.[axis] ?? 1;
+			const value = point[axis] / scale;
 			if (!Number.isFinite(value)) continue;
 			const previous = state[axis];
 			if (!previous || timestamp - previous.time > 300) {
@@ -58,9 +111,10 @@ function filterLandmarks(key, landmarks, timestamp) {
 			const alpha = (cutoff) => 1 / (1 + 1 / (2 * Math.PI * cutoff * delta));
 			const derivative = (value - previous.raw) / delta;
 			const smoothDerivative = previous.derivative + alpha(1) * (derivative - previous.derivative);
-			const cutoff = 1.2 + 0.05 * Math.abs(smoothDerivative);
+			const minCutoff = 0.65 + 0.55 * confidence;
+			const cutoff = minCutoff + velocityBeta * confidence * Math.abs(smoothDerivative);
 			const nextValue = previous.value + alpha(cutoff) * (value - previous.value);
-			filtered[axis] = nextValue;
+			filtered[axis] = nextValue * scale;
 			state[axis] = { value: nextValue, raw: value, derivative: smoothDerivative, time: timestamp };
 		}
 		return filtered;
@@ -170,10 +224,11 @@ async function makeLandmarker(kind) {
 	// Face already owns the GPU delegate. Keep optional graphs on CPU so they do not
 	// compete for WebGL contexts or exhaust the device's GPU resources.
 	const taskDelegate = kind === 'face' ? delegate : 'CPU';
-	const baseOptions = { modelAssetPath: TASKS[kind].url, delegate: taskDelegate };
+	const task = kind === 'pose' ? { ...TASKS.pose, url: POSE_MODEL_URLS[poseModel] } : TASKS[kind];
+	const baseOptions = { modelAssetPath: task.url, delegate: taskDelegate };
 	try {
 		landmarkers[kind] = await Task.createFromOptions(fileset, {
-			...TASKS[kind].options,
+			...task.options,
 			baseOptions,
 			runningMode: 'VIDEO',
 		});
@@ -181,14 +236,26 @@ async function makeLandmarker(kind) {
 		if (taskDelegate !== 'GPU') throw error;
 		delegate = 'CPU';
 		landmarkers[kind] = await Task.createFromOptions(fileset, {
-			...TASKS[kind].options,
-			baseOptions: { modelAssetPath: TASKS[kind].url, delegate: 'CPU' },
+			...task.options,
+			baseOptions: { modelAssetPath: task.url, delegate: 'CPU' },
 			runningMode: 'VIDEO',
 		});
 	}
 }
 
 async function configure(features) {
+	const requestedPoseModel = features.poseModel === 'full' ? 'full' : 'lite';
+	if (requestedPoseModel !== poseModel) {
+		poseModel = requestedPoseModel;
+		landmarkers.pose?.close();
+		landmarkers.pose = null;
+		lastRunAt.pose = 0;
+		latestPoseForHandMatching = null;
+		latestPoseTimestamp = Number.NEGATIVE_INFINITY;
+		for (const key of Object.keys(landmarkFilterState)) {
+			if (key.startsWith('pose-')) delete landmarkFilterState[key];
+		}
+	}
 	if (!features.pose) {
 		latestPoseForHandMatching = null;
 		latestPoseTimestamp = Number.NEGATIVE_INFINITY;
@@ -219,10 +286,12 @@ async function configure(features) {
 		}
 	}
 	lastRunAt = { face: 0, pose: 0, hands: 0 };
+	lastInferenceMs = { face: 0, pose: 0, hands: 0 };
 	return {
 		face: true,
 		pose: Boolean(enabled.pose),
 		hands: Boolean(enabled.hands),
+		poseModel,
 		delegate,
 		errors,
 	};
@@ -254,27 +323,44 @@ async function processFrame(data) {
 		imageHeight: data.bitmap.height,
 	};
 	const confidence = {};
+	const observedFps = {};
+	const diagnostics = {};
+	const imageScale = { x: data.bitmap.width, y: data.bitmap.height, z: data.bitmap.width };
 	try {
 		for (const kind of ['face', 'pose', 'hands']) {
 			const tracker = landmarkers[kind];
 			if (!tracker || timestamp - lastRunAt[kind] < RATES_MS[kind]) continue;
+			const previousRunAt = lastRunAt[kind];
 			lastRunAt[kind] = timestamp;
+			const inferenceStartedAt = performance.now();
 			const result = tracker.detectForVideo(data.bitmap, timestamp);
+			lastInferenceMs[kind] = performance.now() - inferenceStartedAt;
+			if (previousRunAt > 0) observedFps[kind] = 1000 / (timestamp - previousRunAt);
 			if (kind === 'face') {
 				frame.face = readFace(result);
-				frame.faceLandmarks = filterLandmarks(
-					'face-mesh',
-					readImageLandmarks(result.faceLandmarks?.[0], data.bitmap.width, data.bitmap.height),
-					timestamp,
+				const raw = readImageLandmarks(
+					result.faceLandmarks?.[0],
+					data.bitmap.width,
+					data.bitmap.height,
 				);
+				frame.faceLandmarks = filterLandmarks('face-mesh', raw, timestamp, imageScale);
+				if (!raw.length) diagnosticCounters.faceMisses += 1;
+				if (diagnosticsEnabled) {
+					diagnostics.face = {
+						raw,
+						filtered: frame.faceLandmarks,
+						misses: diagnosticCounters.faceMisses,
+						confidence: raw.length
+							? raw.reduce((sum, point) => sum + (point.presence ?? point.visibility ?? 1), 0) /
+								raw.length
+							: 0,
+					};
+				}
 			}
 			if (kind === 'pose') {
 				const image = result.landmarks?.[0];
-				frame.pose = filterLandmarks(
-					'pose-image',
-					readImageLandmarks(image, data.bitmap.width, data.bitmap.height),
-					timestamp,
-				);
+				const raw = readImageLandmarks(image, data.bitmap.width, data.bitmap.height);
+				frame.pose = filterLandmarks('pose-image', raw, timestamp, imageScale, 0.01);
 				latestPoseForHandMatching = frame.pose;
 				latestPoseTimestamp = timestamp;
 				frame.poseWorld = filterLandmarks(
@@ -286,6 +372,23 @@ async function processFrame(data) {
 					? image.reduce((sum, point) => sum + (point.visibility ?? point.presence ?? 1), 0) /
 						image.length
 					: 0;
+				if (!raw.length) diagnosticCounters.poseMisses += 1;
+				if (diagnosticsEnabled) {
+					diagnostics.pose = {
+						raw,
+						filtered: frame.pose,
+						misses: diagnosticCounters.poseMisses,
+						confidence: confidence.pose,
+						jitterRms: {
+							shoulderLeft: measureRecentRms('pose-shoulder-left', raw[11], timestamp),
+							elbowLeft: measureRecentRms('pose-elbow-left', raw[13], timestamp),
+							wristLeft: measureRecentRms('pose-wrist-left', raw[15], timestamp),
+							shoulderRight: measureRecentRms('pose-shoulder-right', raw[12], timestamp),
+							elbowRight: measureRecentRms('pose-elbow-right', raw[14], timestamp),
+							wristRight: measureRecentRms('pose-wrist-right', raw[16], timestamp),
+						},
+					};
+				}
 			}
 			if (kind === 'hands') {
 				const poseForMatching = frame.pose?.length
@@ -293,9 +396,12 @@ async function processFrame(data) {
 					: timestamp - latestPoseTimestamp <= 120
 						? latestPoseForHandMatching
 						: null;
-				frame.hands = (result.landmarks ?? []).map((hand, index) => {
+				const rawHands = (result.landmarks ?? []).map((hand, index) => {
 					// Prefer MediaPipe's subject-side label; use the nearby pose only as a fallback.
 					const detectedSide = result.handedness?.[index]?.[0]?.categoryName?.toLowerCase();
+					const otherDetectedSide =
+						result.handedness?.[index === 0 ? 1 : 0]?.[0]?.categoryName?.toLowerCase();
+					const handConfidence = result.handedness?.[index]?.[0]?.score ?? 0;
 					const landmarks = readImageLandmarks(hand, data.bitmap.width, data.bitmap.height);
 					const wrist = landmarks[0];
 					const leftWrist = poseForMatching?.[15];
@@ -307,8 +413,17 @@ async function processFrame(data) {
 						(leftWrist.visibility ?? leftWrist.presence ?? 1) >= 0.35 &&
 						(rightWrist.visibility ?? rightWrist.presence ?? 1) >= 0.35;
 					const distanceTo = (point) => Math.hypot(wrist.x - point.x, wrist.y - point.y);
-					const side =
-						detectedSide === 'left' || detectedSide === 'right'
+					const duplicateSideLabels =
+						(result.landmarks?.length ?? 0) === 2 && detectedSide === otherDetectedSide;
+					const side = duplicateSideLabels
+						? hasPoseWrists
+							? distanceTo(leftWrist) <= distanceTo(rightWrist)
+								? 'left'
+								: 'right'
+							: index === 0
+								? 'left'
+								: 'right'
+						: detectedSide === 'left' || detectedSide === 'right'
 							? detectedSide
 							: hasPoseWrists
 								? distanceTo(leftWrist) <= distanceTo(rightWrist)
@@ -317,21 +432,87 @@ async function processFrame(data) {
 								: 'left';
 					return {
 						side,
-						landmarks: filterLandmarks(`hand-${side}`, landmarks, timestamp),
+						handednessConfidence: handConfidence,
+						landmarks,
 					};
 				});
+				const matchedPreviousHands = new Set();
+				for (const hand of rawHands) {
+					const wrist = hand.landmarks[0];
+					if (!wrist) continue;
+					let nearestIndex = -1;
+					let nearestDistance = Number.POSITIVE_INFINITY;
+					for (const [index, previous] of diagnosticCounters.lastHands.entries()) {
+						if (matchedPreviousHands.has(index) || timestamp - previous.timestamp > 300) continue;
+						const distance = Math.hypot(wrist.x - previous.x, wrist.y - previous.y);
+						if (distance < nearestDistance) {
+							nearestDistance = distance;
+							nearestIndex = index;
+						}
+					}
+					const previous = diagnosticCounters.lastHands[nearestIndex];
+					if (
+						previous &&
+						nearestDistance < Math.hypot(data.bitmap.width, data.bitmap.height) * 0.25
+					) {
+						matchedPreviousHands.add(nearestIndex);
+						if (previous.side !== hand.side) diagnosticCounters.handSideChanges += 1;
+					}
+				}
+				diagnosticCounters.lastHands = rawHands.flatMap((hand) => {
+					const wrist = hand.landmarks[0];
+					return wrist ? [{ x: wrist.x, y: wrist.y, side: hand.side, timestamp }] : [];
+				});
+				frame.hands = rawHands.map((hand) => ({
+					...hand,
+					landmarks: filterLandmarks(`hand-${hand.side}`, hand.landmarks, timestamp, imageScale),
+				}));
 				const scores = (result.handedness ?? []).flatMap((hand) =>
 					hand.map((category) => category.score ?? 0),
 				);
 				confidence.hands = scores.length
 					? scores.reduce((sum, score) => sum + score, 0) / scores.length
 					: 0;
+				if (!rawHands.length) diagnosticCounters.handMisses += 1;
+				if (diagnosticsEnabled) {
+					diagnostics.hands = {
+						raw: rawHands.map(({ landmarks }) => landmarks),
+						filtered: frame.hands,
+						misses: diagnosticCounters.handMisses,
+						sideChanges: diagnosticCounters.handSideChanges,
+						confidence: confidence.hands,
+						jitterRms: Object.fromEntries(
+							rawHands.flatMap((hand) => {
+								const prefix = `hand-${hand.side}`;
+								return [
+									[
+										`${hand.side}-wrist`,
+										measureRecentRms(`${prefix}-wrist`, hand.landmarks[0], timestamp),
+									],
+									[
+										`${hand.side}-indexTip`,
+										measureRecentRms(`${prefix}-indexTip`, hand.landmarks[8], timestamp),
+									],
+								];
+							}),
+						),
+					};
+				}
 			}
 		}
 		if (!faceMeshConnectionsSent) {
 			frame.faceMeshConnections = faceMeshConnections;
 			faceMeshConnectionsSent = true;
 		}
+		frame.performance = {
+			faceFps: observedFps.face,
+			poseFps: observedFps.pose,
+			handsFps: observedFps.hands,
+			faceInferenceMs: lastInferenceMs.face,
+			poseInferenceMs: lastInferenceMs.pose,
+			handsInferenceMs: lastInferenceMs.hands,
+		};
+		if (diagnosticsEnabled) frame.diagnostics = diagnostics;
 		if (Object.keys(confidence).length) frame.confidence = confidence;
 		frame.inferenceMs = performance.now() - startedAt;
 		self.postMessage({ type: 'result', frame });
@@ -349,6 +530,16 @@ self.onmessage = ({ data }) => {
 			} else if (data.type === 'configure') {
 				const features = await configure(data.features ?? {});
 				self.postMessage({ type: 'configured', features });
+			} else if (data.type === 'diagnostics') {
+				diagnosticsEnabled = Boolean(data.enabled);
+				diagnosticCounters = {
+					faceMisses: 0,
+					poseMisses: 0,
+					handMisses: 0,
+					handSideChanges: 0,
+					lastHands: [],
+				};
+				jitterSamples = Object.create(null);
 			} else if (data.type === 'frame') {
 				await processFrame(data);
 			} else if (data.type === 'dispose') {

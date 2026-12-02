@@ -12,7 +12,43 @@ export interface TrackingLandmark {
 
 export interface TrackingHand {
 	side: 'left' | 'right';
+	handednessConfidence?: number;
 	landmarks: TrackingLandmark[];
+}
+
+export interface TrackingPerformance {
+	faceFps?: number;
+	poseFps?: number;
+	handsFps?: number;
+	faceInferenceMs?: number;
+	poseInferenceMs?: number;
+	handsInferenceMs?: number;
+}
+
+export interface TrackingDiagnosticModule {
+	raw: TrackingLandmark[];
+	filtered: TrackingLandmark[];
+	misses: number;
+	confidence: number;
+	jitterRms: Record<string, TrackingVariationMeasurement | null>;
+}
+
+export interface TrackingVariationMeasurement {
+	rms: number;
+	windowMs: number;
+}
+
+export interface TrackingDiagnostics {
+	face?: TrackingDiagnosticModule;
+	pose?: TrackingDiagnosticModule;
+	hands?: {
+		raw: TrackingLandmark[][];
+		filtered: TrackingHand[];
+		misses: number;
+		sideChanges: number;
+		confidence: number;
+		jitterRms: Record<string, TrackingVariationMeasurement | null>;
+	};
 }
 
 /** Device-local result shared by tracker sources and avatar adapters. */
@@ -20,6 +56,8 @@ export interface TrackingFrame {
 	source: TrackingSourceId;
 	timestamp: number;
 	inferenceMs: number;
+	performance?: TrackingPerformance;
+	diagnostics?: TrackingDiagnostics;
 	confidence?: {
 		pose?: number;
 		hands?: number;
@@ -38,6 +76,7 @@ export interface TrackingFeatures {
 	face: boolean;
 	pose: boolean;
 	hands: boolean;
+	poseModel?: 'lite' | 'full';
 }
 
 export interface TrackingSourceAdapter {
@@ -51,6 +90,7 @@ export interface TrackingSourceAdapter {
 		features: TrackingFeatures,
 	): Promise<void>;
 	setFeatures(features: TrackingFeatures): void;
+	setDiagnostics?(enabled: boolean): void;
 	process(bitmap: ImageBitmap, timestamp: number): boolean;
 	stop(): Promise<void>;
 }
