@@ -20,6 +20,9 @@ import {
 } from './vrmIdle';
 import { DEFAULT_VRM_SLIME_COLOR, type VrmDropObjectKind } from './vrmTriggerGraph';
 
+const ARM_OCCLUSION_HOLD_SECONDS = 0.28;
+const ARM_OCCLUSION_RELEASE_SECONDS = 0.32;
+
 export interface VrmViewerOptions {
 	canvas: HTMLCanvasElement;
 	transparent?: boolean;
@@ -55,6 +58,7 @@ export class VrmViewer {
 	private currentVrm: VRM | null = null;
 	private faceTracking: Avatar2dFaceTracking | null = null;
 	private poseTracking: TrackingLandmark[] | null = null;
+	private poseWorldTracking: TrackingLandmark[] | null = null;
 	private handTracking: TrackingHand[] | null = null;
 	private handRestRotations = new Map<VRMHumanBoneName, THREE.Quaternion>();
 	private smoothedHandRotations = new Map<VRMHumanBoneName, THREE.Quaternion>();
@@ -73,12 +77,19 @@ export class VrmViewer {
 	private readonly handLocalRotation = new THREE.Quaternion();
 	private readonly handBasisRotation = new THREE.Quaternion();
 	private readonly handSourceBasisInverse = new THREE.Matrix4();
+	private readonly handLiveBasisInverse = new THREE.Matrix4();
+	private readonly handRestWorldMatrix = new THREE.Matrix4();
+	private readonly handAvatarRestPalmBasis = new THREE.Matrix4();
+	private readonly handAvatarPalmBasis = new THREE.Matrix4();
 	private readonly handTargetBasis = new THREE.Matrix4();
+	private readonly handCurrentWorldRotation = new THREE.Quaternion();
 	private readonly handOrigin = new THREE.Vector3();
 	private readonly handWidthAxis = new THREE.Vector3();
 	private readonly handForwardAxis = new THREE.Vector3();
 	private readonly handNormalAxis = new THREE.Vector3();
 	private readonly handCameraDirection = new THREE.Vector3();
+	private readonly fingerPreviousDirection = new THREE.Vector3();
+	private readonly fingerBendAxis = new THREE.Vector3();
 	private readonly armFromDirection = new THREE.Vector3();
 	private readonly armToDirection = new THREE.Vector3();
 	private readonly armTargetDirection = new THREE.Vector3();
@@ -86,6 +97,7 @@ export class VrmViewer {
 	private readonly armWorldDelta = new THREE.Quaternion();
 	private readonly armParentRotation = new THREE.Quaternion();
 	private readonly armLocalDelta = new THREE.Quaternion();
+	private readonly armReleaseTarget = new THREE.Quaternion();
 	private readonly armViewRotation = new THREE.Quaternion();
 	private readonly smoothedArmDirections = Array.from({ length: 4 }, () => new THREE.Vector3());
 	private readonly smoothedArmDirectionsInitialized = [false, false, false, false];
@@ -445,8 +457,12 @@ export class VrmViewer {
 		}
 	}
 
-	public setPoseTracking(landmarks: TrackingLandmark[] | null): void {
+	public setPoseTracking(
+		landmarks: TrackingLandmark[] | null,
+		worldLandmarks: TrackingLandmark[] | null = null,
+	): void {
 		this.poseTracking = landmarks;
+		this.poseWorldTracking = worldLandmarks;
 		if (!landmarks) {
 			this.smoothedArmDirectionsInitialized.fill(false);
 			this.armSegmentTrackingActive.fill(false);
@@ -1514,7 +1530,9 @@ export class VrmViewer {
 	private updatePoseTracking(delta: number): void {
 		const humanoid = this.currentVrm?.humanoid;
 		if (!humanoid) return;
-		const landmarks = this.poseTracking ?? [];
+		const landmarks = this.poseWorldTracking?.length
+			? this.poseWorldTracking
+			: (this.poseTracking ?? []);
 		this.currentVrm?.scene.updateMatrixWorld(true);
 		this.camera.getWorldQuaternion(this.armViewRotation);
 		const armPairs = [
@@ -1594,26 +1612,41 @@ export class VrmViewer {
 		bone: THREE.Object3D,
 		delta: number,
 	): void {
+		const lastRotation = this.lastTrackedArmRotations.get(boneName);
+		if (!lastRotation) return;
+
 		this.armTrackingLossSeconds[index] += delta;
-		if (this.armTrackingLossSeconds[index] <= 0.12) {
-			const lastRotation = this.lastTrackedArmRotations.get(boneName);
-			if (lastRotation) bone.quaternion.copy(lastRotation);
+		const lossSeconds = this.armTrackingLossSeconds[index];
+		if (lossSeconds <= ARM_OCCLUSION_HOLD_SECONDS) {
+			bone.quaternion.copy(lastRotation);
 			return;
 		}
-		this.lastTrackedArmRotations.delete(boneName);
-		this.armSegmentTrackingActive[index] = false;
-		this.smoothedArmDirectionsInitialized[index] = false;
-		this.smoothedArmDirections[index].set(0, 0, 0);
+
+		const releaseProgress = THREE.MathUtils.clamp(
+			(lossSeconds - ARM_OCCLUSION_HOLD_SECONDS) / ARM_OCCLUSION_RELEASE_SECONDS,
+			0,
+			1,
+		);
+		const easedProgress = releaseProgress * releaseProgress * (3 - 2 * releaseProgress);
+		this.armReleaseTarget.copy(bone.quaternion);
+		bone.quaternion.copy(lastRotation).slerp(this.armReleaseTarget, easedProgress);
+		if (releaseProgress >= 1) {
+			this.lastTrackedArmRotations.delete(boneName);
+			this.armSegmentTrackingActive[index] = false;
+			this.smoothedArmDirectionsInitialized[index] = false;
+			this.smoothedArmDirections[index].set(0, 0, 0);
+		}
 	}
 
-	private smoothArmDirection(index: number, delta: number, _confidence: number): void {
+	private smoothArmDirection(index: number, delta: number, confidence: number): void {
 		const smoothed = this.smoothedArmDirections[index];
 		if (!smoothed) return;
 		if (!this.smoothedArmDirectionsInitialized[index]) {
 			smoothed.copy(this.armTargetDirection);
 			this.smoothedArmDirectionsInitialized[index] = true;
 		} else {
-			smoothed.lerp(this.armTargetDirection, 1 - Math.exp(-delta * 18));
+			const responseHz = 6 + 18 * THREE.MathUtils.clamp(confidence, 0, 1);
+			smoothed.lerp(this.armTargetDirection, 1 - Math.exp(-delta * responseHz));
 		}
 		if (smoothed.lengthSq() > 1e-6) smoothed.normalize();
 		this.armTargetDirection.copy(smoothed);
@@ -1634,13 +1667,13 @@ export class VrmViewer {
 		bone: THREE.Object3D,
 		currentWorldDirection: THREE.Vector3,
 		targetLocalDirection: THREE.Vector3,
+		targetIsWorldDirection = false,
 	): void {
 		if (currentWorldDirection.lengthSq() < 1e-8) return;
 		currentWorldDirection.normalize();
-		this.armTargetWorldDirection
-			.copy(targetLocalDirection)
-			.applyQuaternion(this.armViewRotation)
-			.normalize();
+		this.armTargetWorldDirection.copy(targetLocalDirection);
+		if (!targetIsWorldDirection) this.armTargetWorldDirection.applyQuaternion(this.armViewRotation);
+		this.armTargetWorldDirection.normalize();
 		this.armWorldDelta.setFromUnitVectors(currentWorldDirection, this.armTargetWorldDirection);
 		const parent = bone.parent;
 		if (!parent) return;
@@ -1651,6 +1684,26 @@ export class VrmViewer {
 			.multiply(this.armWorldDelta)
 			.multiply(this.armParentRotation);
 		bone.quaternion.premultiply(this.armLocalDelta);
+	}
+
+	private alignBoneToWorldVector(
+		bone: THREE.Object3D,
+		child: THREE.Object3D | null,
+		targetWorldDirection: THREE.Vector3,
+	): void {
+		let currentWorldDirection: THREE.Vector3;
+		if (child) {
+			bone.getWorldPosition(this.armFromDirection);
+			child.getWorldPosition(this.armToDirection);
+			currentWorldDirection = this.armToDirection.sub(this.armFromDirection);
+		} else {
+			const parent = bone.parent;
+			if (!parent) return;
+			parent.getWorldPosition(this.armFromDirection);
+			bone.getWorldPosition(this.armToDirection);
+			currentWorldDirection = this.armToDirection.sub(this.armFromDirection);
+		}
+		this.alignBoneToWorldDirection(bone, currentWorldDirection, targetWorldDirection, true);
 	}
 
 	private alignBoneToParentDirection(
@@ -1677,22 +1730,46 @@ export class VrmViewer {
 		if (!humanoid) return;
 		const segmentNames =
 			finger === 'Thumb' ? ['Proximal', 'Distal'] : ['Proximal', 'Intermediate', 'Distal'];
+		this.fingerPreviousDirection.set(0, 0, 0);
 		for (let segment = 0; segment < segments; segment += 1) {
 			const from = landmarks[pointsByJoint[segment]];
 			const to = landmarks[pointsByJoint[segment + 1]];
 			const boneName = `${side}${finger}${segmentNames[segment]}` as VRMHumanBoneName;
 			const bone = humanoid.getNormalizedBoneNode(boneName);
 			if (!from || !to || !bone) continue;
-			this.handCameraDirection.set(to.x - from.x, from.y - to.y, from.z - to.z);
+			this.handCameraDirection
+				.set(to.x - from.x, from.y - to.y, from.z - to.z)
+				.applyQuaternion(this.handCameraRotation)
+				.applyMatrix4(this.handLiveBasisInverse)
+				.transformDirection(this.handAvatarPalmBasis);
 			if (this.handCameraDirection.lengthSq() < 1e-6) continue;
+			if (segment > 0 && this.fingerPreviousDirection.lengthSq() > 1e-6) {
+				const maximumBendDegrees = finger === 'Thumb' ? 115 : segment === 1 ? 140 : 120;
+				const bendRadians = Math.acos(
+					THREE.MathUtils.clamp(this.fingerPreviousDirection.dot(this.handCameraDirection), -1, 1),
+				);
+				const maximumBendRadians = THREE.MathUtils.degToRad(maximumBendDegrees);
+				if (bendRadians > maximumBendRadians) {
+					this.fingerBendAxis.crossVectors(this.fingerPreviousDirection, this.handCameraDirection);
+					if (this.fingerBendAxis.lengthSq() < 1e-6) {
+						this.fingerBendAxis.copy(this.handNormalAxis);
+					}
+					if (this.fingerBendAxis.lengthSq() > 1e-6) {
+						this.fingerBendAxis.normalize();
+						this.handCameraDirection
+							.copy(this.fingerPreviousDirection)
+							.applyAxisAngle(this.fingerBendAxis, maximumBendRadians);
+					}
+				}
+			}
+			this.fingerPreviousDirection.copy(this.handCameraDirection).normalize();
 			const child =
 				segment + 1 < segments
 					? humanoid.getNormalizedBoneNode(
 							`${side}${finger}${segmentNames[segment + 1]}` as VRMHumanBoneName,
 						)
 					: null;
-			if (child) this.alignBoneToDirection(bone, child, this.handCameraDirection);
-			else this.alignBoneToParentDirection(bone, this.handCameraDirection);
+			this.alignBoneToWorldVector(bone, child, this.handCameraDirection);
 			this.smoothTrackedHandBone(boneName, bone, delta);
 			this.currentVrm?.scene.updateMatrixWorld(true);
 		}
@@ -1795,6 +1872,7 @@ export class VrmViewer {
 			this.handForwardAxis.normalize();
 			this.handNormalAxis.crossVectors(this.handWidthAxis, this.handForwardAxis).normalize();
 			this.handTargetBasis.makeBasis(this.handWidthAxis, this.handForwardAxis, this.handNormalAxis);
+			this.handLiveBasisInverse.copy(this.handTargetBasis).invert();
 			this.handSourceBasisInverse.copy(sourceBasis).invert();
 			this.handBasisRotation
 				.setFromRotationMatrix(this.handTargetBasis.multiply(this.handSourceBasisInverse))
@@ -1810,7 +1888,12 @@ export class VrmViewer {
 				this.smoothTrackedHandBone(`${trackedHand.side}Hand` as VRMHumanBoneName, hand, delta);
 			}
 			this.currentVrm?.scene.updateMatrixWorld(true);
-			this.armViewRotation.copy(this.handCameraRotation);
+			hand.getWorldQuaternion(this.handCurrentWorldRotation);
+			this.handRestWorldMatrix.makeRotationFromQuaternion(restWorldRotation).invert();
+			this.handAvatarRestPalmBasis.copy(sourceBasis).premultiply(this.handRestWorldMatrix);
+			this.handAvatarPalmBasis
+				.makeRotationFromQuaternion(this.handCurrentWorldRotation)
+				.multiply(this.handAvatarRestPalmBasis);
 
 			this.applyTrackedFinger(trackedHand.side, 'Thumb', [2, 3, 4], 2, points, delta);
 			this.applyTrackedFinger(trackedHand.side, 'Index', [5, 6, 7, 8], 3, points, delta);
@@ -1821,8 +1904,8 @@ export class VrmViewer {
 	}
 
 	private setPoseDirection(from: TrackingLandmark, to: TrackingLandmark): void {
-		// MediaPipe image z is scaled to the camera width in the worker, like XR Animator.
-		// MediaPipe depth decreases toward the camera, while camera-local +Z points toward it.
+		// Pose world coordinates use meters around the hip origin, avoiding image-scale
+		// distortion when the creator moves closer to the webcam.
 		this.armTargetDirection.set(to.x - from.x, from.y - to.y, from.z - to.z);
 	}
 

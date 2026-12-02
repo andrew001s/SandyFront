@@ -33,3 +33,4 @@ tsconfig.tsbuildinfo
 .env*
 backlog.md
 plan.md
+docs/research/tracking-session-latest.json

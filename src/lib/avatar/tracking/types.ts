@@ -38,6 +38,12 @@ export interface TrackingVariationMeasurement {
 	windowMs: number;
 }
 
+export interface TrackingFingerBend {
+	side: 'left' | 'right';
+	finger: 'thumb' | 'index' | 'middle' | 'ring' | 'little';
+	jointAnglesDegrees: Array<number | null>;
+}
+
 export interface TrackingDiagnostics {
 	face?: TrackingDiagnosticModule;
 	pose?: TrackingDiagnosticModule;
@@ -47,7 +53,17 @@ export interface TrackingDiagnostics {
 		misses: number;
 		sideChanges: number;
 		confidence: number;
+		assignments?: Array<{
+			detectedSide: 'left' | 'right' | null;
+			poseSide: 'left' | 'right' | null;
+			side: 'left' | 'right';
+			handednessReliable: boolean;
+			poseMatched: boolean;
+			handednessConfidence: number;
+			wrist: { x: number; y: number } | null;
+		}>;
 		jitterRms: Record<string, TrackingVariationMeasurement | null>;
+		fingerBends?: TrackingFingerBend[];
 	};
 }
 
@@ -56,6 +72,7 @@ export interface TrackingFrame {
 	source: TrackingSourceId;
 	timestamp: number;
 	inferenceMs: number;
+	poseModel?: 'lite' | 'full';
 	performance?: TrackingPerformance;
 	diagnostics?: TrackingDiagnostics;
 	confidence?: {

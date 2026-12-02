@@ -20,6 +20,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 type TrackingStatus = 'idle' | 'loading' | 'active' | 'no-face' | 'error';
 type ArmTrackingStatus = 'off' | 'camera-off' | 'searching' | 'none' | 'partial' | 'ready';
+type TrackingDiagnosticPhase =
+	| 'unmarked'
+	| 'quiet'
+	| 'head'
+	| 'left-arm'
+	| 'right-arm'
+	| 'both-arms'
+	| 'hands-open'
+	| 'hands-fist'
+	| 'occlusion';
 
 const BODY_MIRROR_PAIRS = [
 	[11, 12],
@@ -77,6 +87,14 @@ function mirrorLandmarks(landmarks: TrackingLandmark[], width: number): Tracking
 	return mirrored;
 }
 
+function mirrorWorldLandmarks(landmarks: TrackingLandmark[]): TrackingLandmark[] {
+	const mirrored = landmarks.map((point) => ({ ...point, x: -point.x }));
+	for (const [left, right] of BODY_MIRROR_PAIRS) {
+		[mirrored[left], mirrored[right]] = [mirrored[right] ?? mirrored[left], mirrored[left]];
+	}
+	return mirrored;
+}
+
 function mirrorTrackedHands(hands: TrackingHand[], width: number): TrackingHand[] {
 	return hands.map((hand) => ({
 		side: hand.side === 'left' ? 'right' : 'left',
@@ -123,9 +141,13 @@ function getDiagnosticJointRows(diagnostics: TrackingDiagnostics | null) {
 	}
 	for (const [index, filteredHand] of diagnostics?.hands?.filtered.entries() ?? []) {
 		const raw = diagnostics?.hands?.raw[index];
-		for (const [name, landmark] of [
-			['Muñeca', 0],
-			['Punta índice', 8],
+		for (const [name, landmark, jointKey] of [
+			['Muñeca', 0, 'wrist'],
+			['Punta pulgar', 4, 'thumbTip'],
+			['Punta índice', 8, 'indexTip'],
+			['Punta medio', 12, 'middleTip'],
+			['Punta anular', 16, 'ringTip'],
+			['Punta meñique', 20, 'littleTip'],
 		] as const) {
 			const rawPoint = raw?.[landmark];
 			const filteredPoint = filteredHand.landmarks[landmark];
@@ -133,10 +155,7 @@ function getDiagnosticJointRows(diagnostics: TrackingDiagnostics | null) {
 				name: `${filteredHand.side === 'left' ? 'Mano izq.' : 'Mano der.'} · ${name.toLowerCase()}`,
 				confidence: filteredHand.handednessConfidence ?? null,
 				confidenceLabel: 'lado',
-				jitter:
-					diagnostics?.hands?.jitterRms[
-						`${filteredHand.side}-${name === 'Muñeca' ? 'wrist' : 'indexTip'}`
-					] ?? null,
+				jitter: diagnostics?.hands?.jitterRms[`${filteredHand.side}-${jointKey}`] ?? null,
 				offset:
 					rawPoint && filteredPoint
 						? Math.hypot(rawPoint.x - filteredPoint.x, rawPoint.y - filteredPoint.y)
@@ -192,6 +211,7 @@ export function LocalAvatarTrackingPanel({
 		rawFace: [] as TrackingLandmark[],
 		faceConnections: [] as Array<[number, number]>,
 		pose: [] as TrackingLandmark[],
+		poseWorld: [] as TrackingLandmark[],
 		rawPose: [] as TrackingLandmark[],
 		hands: [] as TrackingHand[],
 		rawHands: [] as TrackingLandmark[][],
@@ -199,8 +219,13 @@ export function LocalAvatarTrackingPanel({
 		height: 0,
 	});
 	const bodyMirrorRef = useRef(true);
+	const worldPoseRef = useRef(true);
 	const privacyPreviewRef = useRef(false);
 	const diagnosticsEnabledRef = useRef(false);
+	const diagnosticPhaseRef = useRef<TrackingDiagnosticPhase>('unmarked');
+	const poseModelRef = useRef<'lite' | 'full'>('lite');
+	const diagnosticLogSessionRef = useRef<string | null>(null);
+	const diagnosticLogQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 	const cameraStreamRef = useRef<MediaStream | null>(null);
 	const cameraSourceRef = useRef<ReturnType<typeof trackingSourceRegistry.create> | null>(null);
 	const cameraFrameRequestRef = useRef<number | null>(null);
@@ -234,10 +259,16 @@ export function LocalAvatarTrackingPanel({
 	const [trackingPerformance, setTrackingPerformance] = useState<TrackingPerformance>({});
 	const [trackingDiagnostics, setTrackingDiagnostics] = useState<TrackingDiagnostics | null>(null);
 	const [diagnosticsEnabled, setDiagnosticsEnabled] = useState(false);
+	const [diagnosticPhase, setDiagnosticPhase] = useState<TrackingDiagnosticPhase>('unmarked');
+	const [diagnosticLogStatus, setDiagnosticLogStatus] = useState<
+		'idle' | 'starting' | 'saved' | 'error' | 'unsupported'
+	>('idle');
 	const [optionalErrors, setOptionalErrors] = useState<Record<string, string>>({});
 	const [sensitivity, setSensitivity] = useState(1);
 	const [mirrorHorizontal, setMirrorHorizontal] = useState(true);
 	const [mirrorBodyTracking, setMirrorBodyTracking] = useState(true);
+	const [worldPoseEnabled, setWorldPoseEnabled] = useState(true);
+	const [worldPoseLandmarkCount, setWorldPoseLandmarkCount] = useState(0);
 	const [privacyPreview, setPrivacyPreview] = useState(false);
 	const [mediaDevices, setMediaDevices] = useState<MediaDeviceInfo[]>([]);
 	const [cameraDeviceId, setCameraDeviceId] = useState('');
@@ -373,8 +404,29 @@ export function LocalAvatarTrackingPanel({
 		},
 		[target],
 	);
+	const enqueueDiagnosticLog = useCallback((payload: Record<string, unknown>) => {
+		if (process.env.NODE_ENV !== 'development') return Promise.resolve(false);
+		const request = diagnosticLogQueueRef.current.then(async () => {
+			const response = await fetch('/api/tracking-diagnostics', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(payload),
+			});
+			if (!response.ok) throw new Error('No se pudo guardar el diagnóstico local.');
+			return true;
+		});
+		diagnosticLogQueueRef.current = request.catch(() => false);
+		return request;
+	}, []);
 
 	const stopCamera = useCallback(() => {
+		const sessionId = diagnosticLogSessionRef.current;
+		if (sessionId) {
+			diagnosticLogSessionRef.current = null;
+			void enqueueDiagnosticLog({ action: 'stop', sessionId }).catch(() =>
+				setDiagnosticLogStatus('error'),
+			);
+		}
 		if (cameraFrameRequestRef.current !== null) {
 			cancelAnimationFrame(cameraFrameRequestRef.current);
 			cameraFrameRequestRef.current = null;
@@ -400,6 +452,7 @@ export function LocalAvatarTrackingPanel({
 			rawFace: [],
 			faceConnections: trackingOverlayRef.current.faceConnections,
 			pose: [],
+			poseWorld: [],
 			rawPose: [],
 			hands: [],
 			rawHands: [],
@@ -408,6 +461,7 @@ export function LocalAvatarTrackingPanel({
 		};
 		setTrackingDiagnostics(null);
 		setTrackingPerformance({});
+		setWorldPoseLandmarkCount(0);
 		faceProcessorRef.current.reset();
 		setCalibrationProgress(0);
 		setCalibrating(false);
@@ -425,7 +479,7 @@ export function LocalAvatarTrackingPanel({
 			publishMouth(0, 0);
 			publishSpeaking(false);
 		}
-	}, [poseEnabled, publishFaceFrame, publishMouth, publishSpeaking, target]);
+	}, [enqueueDiagnosticLog, poseEnabled, publishFaceFrame, publishMouth, publishSpeaking, target]);
 
 	const stopMicrophone = useCallback(async () => {
 		if (microphoneFrameRequestRef.current !== null) {
@@ -491,6 +545,7 @@ export function LocalAvatarTrackingPanel({
 			if ('faceLandmarks' in frame) overlay.face = frame.faceLandmarks ?? [];
 			if (frame.faceMeshConnections) overlay.faceConnections = frame.faceMeshConnections;
 			if ('pose' in frame) overlay.pose = frame.pose ?? [];
+			if ('poseWorld' in frame) overlay.poseWorld = frame.poseWorld ?? [];
 			if ('hands' in frame) overlay.hands = frame.hands ?? [];
 			if (frame.diagnostics) {
 				if (updateDiagnosticsUi) {
@@ -502,6 +557,60 @@ export function LocalAvatarTrackingPanel({
 				if (frame.diagnostics.face) overlay.rawFace = frame.diagnostics.face.raw;
 				if (frame.diagnostics.pose) overlay.rawPose = frame.diagnostics.pose.raw;
 				if (frame.diagnostics.hands) overlay.rawHands = frame.diagnostics.hands.raw;
+				const sessionId = diagnosticLogSessionRef.current;
+				if (
+					updateDiagnosticsUi &&
+					diagnosticsEnabledRef.current &&
+					sessionId &&
+					(frame.diagnostics.pose || frame.diagnostics.hands)
+				) {
+					const rows = getDiagnosticJointRows(frame.diagnostics).map((row) => ({
+						name: row.name,
+						confidence: row.confidence,
+						offset: row.offset,
+						jitter: row.jitter,
+					}));
+					void enqueueDiagnosticLog({
+						action: 'sample',
+						sessionId,
+						sample: {
+							at: new Date().toISOString(),
+							phase: diagnosticPhaseRef.current,
+							target,
+							poseModel: frame.poseModel ?? poseModelRef.current,
+							performance: frame.performance,
+							face: frame.diagnostics.face && {
+								confidence: frame.diagnostics.face.confidence,
+								misses: frame.diagnostics.face.misses,
+								landmarkCount: frame.diagnostics.face.raw.length,
+								tracked: frame.diagnostics.face.raw.length > 0,
+							},
+							pose: frame.diagnostics.pose && {
+								confidence: frame.diagnostics.pose.confidence,
+								misses: frame.diagnostics.pose.misses,
+								joints: rows.filter((row) => /^(Hombro|Codo|Muñeca)/.test(row.name)),
+							},
+							hands: frame.diagnostics.hands && {
+								confidence: frame.diagnostics.hands.confidence,
+								misses: frame.diagnostics.hands.misses,
+								sideChanges: frame.diagnostics.hands.sideChanges,
+								detected: frame.diagnostics.hands.filtered.length,
+								assignments: frame.diagnostics.hands.assignments?.map((assignment) => ({
+									...assignment,
+									rigSide: bodyMirrorRef.current
+										? assignment.side === 'left'
+											? 'right'
+											: 'left'
+										: assignment.side,
+								})),
+								joints: rows.filter((row) => row.name.startsWith('Mano ')),
+								fingerBends: frame.diagnostics.hands.fingerBends ?? [],
+							},
+						},
+					})
+						.then(() => setDiagnosticLogStatus('saved'))
+						.catch(() => setDiagnosticLogStatus('error'));
+				}
 			}
 			if ('face' in frame) {
 				const incoming = frame.face ?? null;
@@ -530,6 +639,8 @@ export function LocalAvatarTrackingPanel({
 			}
 			if (target === 'vrm' && 'pose' in frame) {
 				const landmarks = frame.pose ?? [];
+				const worldLandmarks = frame.poseWorld ?? [];
+				setWorldPoseLandmarkCount(worldLandmarks.length);
 				const isJointVisible = (index: number) => {
 					const point = landmarks[index];
 					return point && (point.visibility ?? point.presence ?? 1) >= 0.35;
@@ -553,11 +664,16 @@ export function LocalAvatarTrackingPanel({
 					}),
 				);
 				setArmTrackingStatus(completeArms === 2 ? 'ready' : anySegment ? 'partial' : 'none');
-				vrmManager.setPoseTracking(
+				const poseForRig =
 					bodyMirrorRef.current && frame.imageWidth
 						? mirrorLandmarks(landmarks, frame.imageWidth)
-						: landmarks,
-				);
+						: landmarks;
+				const worldPoseForRig = worldPoseRef.current
+					? bodyMirrorRef.current
+						? mirrorWorldLandmarks(worldLandmarks)
+						: worldLandmarks
+					: null;
+				vrmManager.setPoseTracking(poseForRig, worldPoseForRig);
 			}
 			if (target === 'vrm' && 'hands' in frame) {
 				const hands = frame.hands ?? [];
@@ -570,7 +686,7 @@ export function LocalAvatarTrackingPanel({
 				);
 			}
 		},
-		[publishFaceFrame, publishMouth, publishSpeaking, target],
+		[enqueueDiagnosticLog, poseModel, publishFaceFrame, publishMouth, publishSpeaking, target],
 	);
 	const handleSourceStatus = useCallback(
 		(status: TrackingSourceStatus) => {
@@ -589,7 +705,10 @@ export function LocalAvatarTrackingPanel({
 				};
 				setPoseEnabled(Boolean(status.features.pose));
 				setHandsEnabled(Boolean(status.features.hands));
-				if (status.features.poseModel) setPoseModel(status.features.poseModel);
+				if (status.features.poseModel) {
+					poseModelRef.current = status.features.poseModel;
+					setPoseModel(status.features.poseModel);
+				}
 			}
 			if (status.type === 'ready') setCameraStatus('active');
 		},
@@ -601,6 +720,18 @@ export function LocalAvatarTrackingPanel({
 		setError(null);
 		setCameraStatus('loading');
 		if (poseEnabled) setArmTrackingStatus('searching');
+		if (
+			diagnosticsEnabledRef.current &&
+			process.env.NODE_ENV === 'development' &&
+			!diagnosticLogSessionRef.current
+		) {
+			const sessionId = crypto.randomUUID();
+			diagnosticLogSessionRef.current = sessionId;
+			setDiagnosticLogStatus('starting');
+			void enqueueDiagnosticLog({ action: 'start', sessionId })
+				.then(() => setDiagnosticLogStatus('saved'))
+				.catch(() => setDiagnosticLogStatus('error'));
+		}
 		try {
 			if (!navigator.mediaDevices?.getUserMedia) {
 				throw new Error('Este navegador no permite usar la cámara en esta página.');
@@ -745,11 +876,36 @@ export function LocalAvatarTrackingPanel({
 	const updateDiagnostics = (value: boolean) => {
 		diagnosticsEnabledRef.current = value;
 		setDiagnosticsEnabled(value);
+		if (value && process.env.NODE_ENV === 'development') {
+			const sessionId = crypto.randomUUID();
+			diagnosticLogSessionRef.current = sessionId;
+			setDiagnosticLogStatus('starting');
+			void enqueueDiagnosticLog({ action: 'start', sessionId })
+				.then(() => setDiagnosticLogStatus('saved'))
+				.catch(() => setDiagnosticLogStatus('error'));
+		} else if (value) {
+			setDiagnosticLogStatus('unsupported');
+		} else {
+			const sessionId = diagnosticLogSessionRef.current;
+			diagnosticLogSessionRef.current = null;
+			if (sessionId) {
+				void enqueueDiagnosticLog({ action: 'stop', sessionId })
+					.then(() => setDiagnosticLogStatus('idle'))
+					.catch(() => setDiagnosticLogStatus('error'));
+			} else {
+				setDiagnosticLogStatus('idle');
+			}
+		}
 		setTrackingDiagnostics(null);
 		trackingOverlayRef.current.rawFace = [];
 		trackingOverlayRef.current.rawPose = [];
 		trackingOverlayRef.current.rawHands = [];
 		cameraSourceRef.current?.setDiagnostics?.(value);
+	};
+
+	const updateDiagnosticPhase = (phase: TrackingDiagnosticPhase) => {
+		diagnosticPhaseRef.current = phase;
+		setDiagnosticPhase(phase);
 	};
 
 	const updateFeature = (feature: 'pose' | 'hands', enabled: boolean) => {
@@ -781,6 +937,7 @@ export function LocalAvatarTrackingPanel({
 	};
 
 	const updatePoseModel = (model: 'lite' | 'full') => {
+		poseModelRef.current = model;
 		setPoseModel(model);
 		setArmTrackingStatus(poseEnabled ? 'searching' : 'off');
 		if (poseEnabled) vrmManager.setPoseTracking(null);
@@ -910,7 +1067,7 @@ export function LocalAvatarTrackingPanel({
 						>
 							<span>
 								<span className='block font-medium'>Diagnóstico local</span>
-								<span className='text-muted-foreground'>Puntos crudos, confianza y pérdidas.</span>
+								<span className='text-muted-foreground'>Confianza, pérdidas y estabilidad.</span>
 							</span>
 							<Switch
 								id='tracking-diagnostics'
@@ -921,6 +1078,26 @@ export function LocalAvatarTrackingPanel({
 						</label>
 						{diagnosticsEnabled && (
 							<>
+								<label className='flex items-center justify-between gap-3 text-xs'>
+									<span>Fase que estás probando</span>
+									<select
+										value={diagnosticPhase}
+										onChange={(event) =>
+											updateDiagnosticPhase(event.currentTarget.value as TrackingDiagnosticPhase)
+										}
+										className='max-w-44 rounded-md border border-border bg-background px-2 py-1.5 text-xs'
+									>
+										<option value='unmarked'>Sin marcar</option>
+										<option value='quiet'>En reposo</option>
+										<option value='head'>Giro de cabeza</option>
+										<option value='left-arm'>Solo brazo izquierdo</option>
+										<option value='right-arm'>Solo brazo derecho</option>
+										<option value='both-arms'>Ambos brazos</option>
+										<option value='hands-open'>Manos abiertas</option>
+										<option value='hands-fist'>Puños</option>
+										<option value='occlusion'>Oclusión parcial</option>
+									</select>
+								</label>
 								<div className='flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground'>
 									<span>
 										<i className='mr-1 inline-block size-2 rounded-full bg-sky-300' />
@@ -1106,7 +1283,9 @@ export function LocalAvatarTrackingPanel({
 						>
 							<span>
 								<span className='block font-medium'>Espejo corporal</span>
-								<span className='text-muted-foreground'>Invierte izquierda y derecha.</span>
+								<span className='text-muted-foreground'>
+									Refleja los lados como en una vista de espejo.
+								</span>
 							</span>
 							<Switch
 								id='tracking-body-mirror'
@@ -1119,12 +1298,50 @@ export function LocalAvatarTrackingPanel({
 										value && current.width > 0
 											? mirrorLandmarks(current.pose, current.width)
 											: current.pose;
+									const worldPoseForRig = worldPoseRef.current
+										? value
+											? mirrorWorldLandmarks(current.poseWorld)
+											: current.poseWorld
+										: null;
 									const handsForRig =
 										value && current.width > 0
 											? mirrorTrackedHands(current.hands, current.width)
 											: current.hands;
-									vrmManager.setPoseTracking(poseForRig);
+									vrmManager.setPoseTracking(poseForRig, worldPoseForRig);
 									vrmManager.setHandTracking(handsForRig);
+								}}
+							/>
+						</label>
+						<label
+							className='flex items-center justify-between gap-3 text-xs'
+							htmlFor='tracking-pose-world'
+						>
+							<span>
+								<span className='block font-medium'>Solver corporal 3D</span>
+								<span className='text-muted-foreground'>
+									{worldPoseEnabled ? '3D activo' : 'Solver de imagen activo'} ·{' '}
+									{worldPoseLandmarkCount
+										? `${worldPoseLandmarkCount} puntos espaciales recibidos`
+										: 'esperando puntos espaciales'}
+								</span>
+							</span>
+							<Switch
+								id='tracking-pose-world'
+								checked={worldPoseEnabled}
+								onCheckedChange={(value) => {
+									worldPoseRef.current = value;
+									setWorldPoseEnabled(value);
+									const current = trackingOverlayRef.current;
+									const poseForRig =
+										bodyMirrorRef.current && current.width > 0
+											? mirrorLandmarks(current.pose, current.width)
+											: current.pose;
+									const worldPoseForRig = value
+										? bodyMirrorRef.current
+											? mirrorWorldLandmarks(current.poseWorld)
+											: current.poseWorld
+										: null;
+									vrmManager.setPoseTracking(poseForRig, worldPoseForRig);
 								}}
 							/>
 						</label>
@@ -1260,6 +1477,19 @@ export function LocalAvatarTrackingPanel({
 					El video y el audio se procesan en este dispositivo y no se envían. Solo se sincronizan
 					los parámetros calculados del avatar con el overlay; no se transcribe el audio.
 				</p>
+				<output aria-live='polite' className='block text-[10px] text-muted-foreground'>
+					{diagnosticLogStatus === 'saved'
+						? 'Guardando métricas sin video, imagen ni coordenadas en docs/research/tracking-session-latest.json.'
+						: diagnosticLogStatus === 'starting'
+							? 'Preparando el registro local de métricas…'
+							: diagnosticLogStatus === 'error'
+								? 'No se pudo escribir el archivo de métricas. Reinicia pnpm dev y vuelve a activar el diagnóstico.'
+								: diagnosticLogStatus === 'unsupported'
+									? 'El archivo automático se genera cuando Sandy Studio se ejecuta en desarrollo local.'
+									: process.env.NODE_ENV === 'development'
+										? 'Al activar el diagnóstico, las métricas se guardan en el proyecto local.'
+										: 'El registro automático requiere ejecutar Sandy Studio en desarrollo local.'}
+				</output>
 				{error && (
 					<p role='alert' className='text-destructive text-xs'>
 						{error}

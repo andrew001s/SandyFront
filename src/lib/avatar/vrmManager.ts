@@ -36,7 +36,11 @@ import { expressionWeights, normalizeExpressionIntensity } from './expressionInt
 export type VrmSyncMessage =
 	| { type: 'vowels'; vowels: { A?: number; I?: number; U?: number; E?: number; O?: number } }
 	| { type: 'faceTracking'; frame: Avatar2dFaceTracking | null }
-	| { type: 'poseTracking'; landmarks: TrackingLandmark[] | null }
+	| {
+			type: 'poseTracking';
+			landmarks: TrackingLandmark[] | null;
+			worldLandmarks?: TrackingLandmark[] | null;
+	  }
 	| { type: 'handTracking'; hands: TrackingHand[] | null }
 	| { type: 'emotion'; emotion: string; intensity: number }
 	| { type: 'emotionMix'; emotions: string[]; intensity: number; weights?: Record<string, number> }
@@ -85,6 +89,7 @@ export type VrmSyncMessage =
 			idleSettings?: VrmIdleSettings;
 			faceTracking?: Avatar2dFaceTracking | null;
 			poseTracking?: TrackingLandmark[] | null;
+			poseWorldTracking?: TrackingLandmark[] | null;
 			handTracking?: TrackingHand[] | null;
 	  };
 const CAMERA_STORAGE_KEY = 'sandy_vrm_camera_transform';
@@ -113,6 +118,7 @@ export class VrmManager {
 	private currentSlimeColor = DEFAULT_VRM_SLIME_COLOR;
 	private currentFaceTracking: Avatar2dFaceTracking | null = null;
 	private currentPoseTracking: TrackingLandmark[] | null = null;
+	private currentPoseWorldTracking: TrackingLandmark[] | null = null;
 	private currentHandTracking: TrackingHand[] | null = null;
 	private slimeOffTimer: ReturnType<typeof setTimeout> | null = null;
 	private expressionOffTimer: ReturnType<typeof setTimeout> | null = null;
@@ -211,7 +217,7 @@ export class VrmManager {
 		const applyActiveState = () => {
 			viewer.setIdleSettings(this.currentIdleSettings);
 			viewer.setFaceTracking(this.currentFaceTracking);
-			viewer.setPoseTracking(this.currentPoseTracking);
+			viewer.setPoseTracking(this.currentPoseTracking, this.currentPoseWorldTracking);
 			viewer.setHandTracking(this.currentHandTracking);
 			viewer.setExpressions(
 				this.currentEmotions,
@@ -338,10 +344,16 @@ export class VrmManager {
 		for (const viewer of this.activeViewers) viewer.setFaceTracking(frame);
 		if (broadcast) this.broadcastChannel?.postMessage({ type: 'faceTracking', frame });
 	}
-	public setPoseTracking(landmarks: TrackingLandmark[] | null, broadcast = true): void {
+	public setPoseTracking(
+		landmarks: TrackingLandmark[] | null,
+		worldLandmarks: TrackingLandmark[] | null = null,
+		broadcast = true,
+	): void {
 		this.currentPoseTracking = landmarks;
-		for (const viewer of this.activeViewers) viewer.setPoseTracking(landmarks);
-		if (broadcast) this.broadcastChannel?.postMessage({ type: 'poseTracking', landmarks });
+		this.currentPoseWorldTracking = worldLandmarks;
+		for (const viewer of this.activeViewers) viewer.setPoseTracking(landmarks, worldLandmarks);
+		if (broadcast)
+			this.broadcastChannel?.postMessage({ type: 'poseTracking', landmarks, worldLandmarks });
 	}
 	public setHandTracking(hands: TrackingHand[] | null, broadcast = true): void {
 		this.currentHandTracking = hands;
@@ -685,7 +697,7 @@ export class VrmManager {
 				this.setFaceTracking(msg.frame, false);
 				break;
 			case 'poseTracking':
-				this.setPoseTracking(msg.landmarks, false);
+				this.setPoseTracking(msg.landmarks, msg.worldLandmarks ?? null, false);
 				break;
 			case 'handTracking':
 				this.setHandTracking(msg.hands, false);
@@ -831,6 +843,7 @@ export class VrmManager {
 					idleSettings: this.currentIdleSettings,
 					faceTracking: this.currentFaceTracking,
 					poseTracking: this.currentPoseTracking,
+					poseWorldTracking: this.currentPoseWorldTracking,
 					handTracking: this.currentHandTracking,
 				});
 				void this.restoreSavedModel().then(() => this.sendCurrentModelToOverlay());
@@ -865,10 +878,11 @@ export class VrmManager {
 				);
 				this.currentFaceTracking = msg.faceTracking ?? null;
 				this.currentPoseTracking = msg.poseTracking ?? null;
+				this.currentPoseWorldTracking = msg.poseWorldTracking ?? null;
 				this.currentHandTracking = msg.handTracking ?? null;
 				for (const viewer of this.activeViewers) {
 					viewer.setFaceTracking(this.currentFaceTracking);
-					viewer.setPoseTracking(this.currentPoseTracking);
+					viewer.setPoseTracking(this.currentPoseTracking, this.currentPoseWorldTracking);
 					viewer.setHandTracking(this.currentHandTracking);
 					viewer.setExpressions(
 						this.currentEmotions,

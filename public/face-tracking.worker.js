@@ -217,6 +217,41 @@ function readImageLandmarks(landmarks, width, height) {
 	}));
 }
 
+function getFingerJointAnglesDegrees(landmarks, indices) {
+	return indices.slice(1, -1).map((jointIndex, index) => {
+		const previous = landmarks[indices[index]];
+		const joint = landmarks[jointIndex];
+		const next = landmarks[indices[index + 2]];
+		if (!previous || !joint || !next) return null;
+		const first = { x: joint.x - previous.x, y: joint.y - previous.y, z: joint.z - previous.z };
+		const second = { x: next.x - joint.x, y: next.y - joint.y, z: next.z - joint.z };
+		const firstLength = Math.hypot(first.x, first.y, first.z);
+		const secondLength = Math.hypot(second.x, second.y, second.z);
+		if (firstLength < 1e-6 || secondLength < 1e-6) return null;
+		const cosine = clamp(
+			(first.x * second.x + first.y * second.y + first.z * second.z) / (firstLength * secondLength),
+			-1,
+			1,
+		);
+		return (Math.acos(cosine) * 180) / Math.PI;
+	});
+}
+
+function getFingerBends(hand) {
+	const fingers = {
+		thumb: [1, 2, 3, 4],
+		index: [5, 6, 7, 8],
+		middle: [9, 10, 11, 12],
+		ring: [13, 14, 15, 16],
+		little: [17, 18, 19, 20],
+	};
+	return Object.entries(fingers).map(([finger, indices]) => ({
+		side: hand.side,
+		finger,
+		jointAnglesDegrees: getFingerJointAnglesDegrees(hand.landmarks, indices),
+	}));
+}
+
 async function makeLandmarker(kind) {
 	if (landmarkers[kind] || !enabled[kind]) return;
 	const Task =
@@ -268,7 +303,11 @@ async function configure(features) {
 			if (key.startsWith('hand-')) delete landmarkFilterState[key];
 		}
 	}
-	enabled = { face: true, pose: Boolean(features.pose), hands: Boolean(features.hands) };
+	enabled = {
+		face: features.face !== false,
+		pose: Boolean(features.pose),
+		hands: Boolean(features.hands),
+	};
 	const errors = {};
 	for (const kind of Object.keys(enabled)) {
 		if (!enabled[kind] && landmarkers[kind]) {
@@ -280,7 +319,7 @@ async function configure(features) {
 		try {
 			await makeLandmarker(kind);
 		} catch (error) {
-			if (kind === 'face') throw error;
+			if (kind === 'face' && enabled.face) throw error;
 			enabled[kind] = false;
 			errors[kind] = error instanceof Error ? error.message : 'No se pudo cargar el módulo.';
 		}
@@ -288,7 +327,7 @@ async function configure(features) {
 	lastRunAt = { face: 0, pose: 0, hands: 0 };
 	lastInferenceMs = { face: 0, pose: 0, hands: 0 };
 	return {
-		face: true,
+		face: Boolean(enabled.face),
 		pose: Boolean(enabled.pose),
 		hands: Boolean(enabled.hands),
 		poseModel,
@@ -307,18 +346,18 @@ async function initialize(features = {}) {
 	faceMeshConnectionsSent = false;
 	fileset = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_BASE);
 	delegate = 'CPU';
-	await makeLandmarker('face');
-	return configure(features);
+	return configure({ ...features, face: features.face !== false });
 }
 
 async function processFrame(data) {
-	if (!landmarkers.face || !data.bitmap) return;
+	if (!data.bitmap || !Object.values(landmarkers).some(Boolean)) return;
 	const startedAt = performance.now();
 	const timestamp = Number(data.timestamp);
 	const frame = {
 		source: 'mediapipe-camera',
 		timestamp,
 		inferenceMs: 0,
+		poseModel,
 		imageWidth: data.bitmap.width,
 		imageHeight: data.bitmap.height,
 	};
@@ -350,10 +389,9 @@ async function processFrame(data) {
 						raw,
 						filtered: frame.faceLandmarks,
 						misses: diagnosticCounters.faceMisses,
-						confidence: raw.length
-							? raw.reduce((sum, point) => sum + (point.presence ?? point.visibility ?? 1), 0) /
-								raw.length
-							: 0,
+						// Face mesh points do not provide reliable visibility scores. Treat presence
+						// as a detection flag and log the landmark count separately.
+						confidence: raw.length > 0 ? 1 : 0,
 					};
 				}
 			}
@@ -391,13 +429,16 @@ async function processFrame(data) {
 				}
 			}
 			if (kind === 'hands') {
-				const poseForMatching = frame.pose?.length
-					? frame.pose
-					: timestamp - latestPoseTimestamp <= 120
-						? latestPoseForHandMatching
-						: null;
+				const poseForMatching = data.poseLandmarks?.length
+					? data.poseLandmarks
+					: frame.pose?.length
+						? frame.pose
+						: timestamp - latestPoseTimestamp <= 120
+							? latestPoseForHandMatching
+							: null;
+				const poseMatchRadius = Math.hypot(data.bitmap.width, data.bitmap.height) * 0.12;
 				const rawHands = (result.landmarks ?? []).map((hand, index) => {
-					// Prefer MediaPipe's subject-side label; use the nearby pose only as a fallback.
+					// Use the nearby pose wrist first so hand joints follow the same arm as the rig.
 					const detectedSide = result.handedness?.[index]?.[0]?.categoryName?.toLowerCase();
 					const otherDetectedSide =
 						result.handedness?.[index === 0 ? 1 : 0]?.[0]?.categoryName?.toLowerCase();
@@ -413,26 +454,54 @@ async function processFrame(data) {
 						(leftWrist.visibility ?? leftWrist.presence ?? 1) >= 0.35 &&
 						(rightWrist.visibility ?? rightWrist.presence ?? 1) >= 0.35;
 					const distanceTo = (point) => Math.hypot(wrist.x - point.x, wrist.y - point.y);
+					const poseWristDistances = wrist
+						? [
+								{ side: 'left', point: leftWrist },
+								{ side: 'right', point: rightWrist },
+							]
+								.filter(({ point }) => point && (point.visibility ?? point.presence ?? 1) >= 0.35)
+								.map(({ side, point }) => ({ side, distance: distanceTo(point) }))
+								.sort((a, b) => a.distance - b.distance)
+						: [];
+					const nearestPoseWrist = poseWristDistances[0];
+					const poseSide =
+						nearestPoseWrist &&
+						nearestPoseWrist.distance < poseMatchRadius &&
+						(poseWristDistances.length === 1 ||
+							poseWristDistances[1].distance - nearestPoseWrist.distance > poseMatchRadius * 0.12)
+							? nearestPoseWrist.side
+							: null;
 					const duplicateSideLabels =
 						(result.landmarks?.length ?? 0) === 2 && detectedSide === otherDetectedSide;
-					const side = duplicateSideLabels
-						? hasPoseWrists
-							? distanceTo(leftWrist) <= distanceTo(rightWrist)
-								? 'left'
-								: 'right'
-							: index === 0
-								? 'left'
-								: 'right'
-						: detectedSide === 'left' || detectedSide === 'right'
+					const validDetectedSide = detectedSide === 'left' || detectedSide === 'right';
+					const handednessReliable =
+						validDetectedSide && !duplicateSideLabels && handConfidence >= 0.85;
+					const side =
+						(poseSide && handednessReliable && poseSide !== detectedSide
 							? detectedSide
-							: hasPoseWrists
+							: poseSide) ??
+						(duplicateSideLabels
+							? hasPoseWrists
 								? distanceTo(leftWrist) <= distanceTo(rightWrist)
 									? 'left'
 									: 'right'
-								: 'left';
+								: index === 0
+									? 'left'
+									: 'right'
+							: detectedSide === 'left' || detectedSide === 'right'
+								? detectedSide
+								: hasPoseWrists
+									? distanceTo(leftWrist) <= distanceTo(rightWrist)
+										? 'left'
+										: 'right'
+									: 'left');
 					return {
+						detectedSide: validDetectedSide ? detectedSide : null,
+						poseSide,
 						side,
+						handednessReliable,
 						handednessConfidence: handConfidence,
+						poseMatched: poseSide === side,
 						landmarks,
 					};
 				});
@@ -451,12 +520,14 @@ async function processFrame(data) {
 						}
 					}
 					const previous = diagnosticCounters.lastHands[nearestIndex];
-					if (
-						previous &&
-						nearestDistance < Math.hypot(data.bitmap.width, data.bitmap.height) * 0.25
-					) {
+					if (previous && nearestDistance < poseMatchRadius) {
 						matchedPreviousHands.add(nearestIndex);
-						if (previous.side !== hand.side) diagnosticCounters.handSideChanges += 1;
+						if (previous.side !== hand.side) {
+							// Handedness labels can flicker when hands rotate or cross. Keep the
+							// side attached to the nearby wrist so the rig/filter does not swap hands.
+							diagnosticCounters.handSideChanges += 1;
+							if (!hand.poseMatched && !hand.handednessReliable) hand.side = previous.side;
+						}
 					}
 				}
 				diagnosticCounters.lastHands = rawHands.flatMap((hand) => {
@@ -464,7 +535,8 @@ async function processFrame(data) {
 					return wrist ? [{ x: wrist.x, y: wrist.y, side: hand.side, timestamp }] : [];
 				});
 				frame.hands = rawHands.map((hand) => ({
-					...hand,
+					side: hand.side,
+					handednessConfidence: hand.handednessConfidence,
 					landmarks: filterLandmarks(`hand-${hand.side}`, hand.landmarks, timestamp, imageScale),
 				}));
 				const scores = (result.handedness ?? []).flatMap((hand) =>
@@ -481,21 +553,42 @@ async function processFrame(data) {
 						misses: diagnosticCounters.handMisses,
 						sideChanges: diagnosticCounters.handSideChanges,
 						confidence: confidence.hands,
+						assignments: rawHands.map((hand) => ({
+							detectedSide: hand.detectedSide,
+							poseSide: hand.poseSide,
+							side: hand.side,
+							handednessReliable: hand.handednessReliable,
+							poseMatched: hand.poseMatched,
+							handednessConfidence: hand.handednessConfidence,
+							wrist: hand.landmarks[0] ? { x: hand.landmarks[0].x, y: hand.landmarks[0].y } : null,
+						})),
 						jitterRms: Object.fromEntries(
 							rawHands.flatMap((hand) => {
-								const prefix = `hand-${hand.side}`;
-								return [
-									[
-										`${hand.side}-wrist`,
-										measureRecentRms(`${prefix}-wrist`, hand.landmarks[0], timestamp),
-									],
-									[
-										`${hand.side}-indexTip`,
-										measureRecentRms(`${prefix}-indexTip`, hand.landmarks[8], timestamp),
-									],
+								const handJoints = [
+									['wrist', 0],
+									['thumbTip', 4],
+									['indexTip', 8],
+									['middleTip', 12],
+									['ringTip', 16],
+									['littleTip', 20],
 								];
+								const prefix = `hand-${hand.side}`;
+								return handJoints.map(([joint, landmarkIndex]) => [
+									`${hand.side}-${joint}`,
+									measureRecentRms(
+										`${prefix}-${joint}`,
+										hand.landmarks[landmarkIndex]
+											? {
+													x: hand.landmarks[landmarkIndex].x,
+													y: hand.landmarks[landmarkIndex].y,
+												}
+											: null,
+										timestamp,
+									),
+								]);
 							}),
 						),
+						fingerBends: rawHands.flatMap(getFingerBends),
 					};
 				}
 			}
@@ -529,7 +622,7 @@ self.onmessage = ({ data }) => {
 				self.postMessage({ type: 'ready', features });
 			} else if (data.type === 'configure') {
 				const features = await configure(data.features ?? {});
-				self.postMessage({ type: 'configured', features });
+				self.postMessage({ type: 'configured', features, revision: data.revision });
 			} else if (data.type === 'diagnostics') {
 				diagnosticsEnabled = Boolean(data.enabled);
 				diagnosticCounters = {
