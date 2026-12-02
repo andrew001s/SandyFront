@@ -28,6 +28,8 @@ let queue = Promise.resolve();
 let faceMeshConnections = [];
 let faceMeshConnectionsSent = false;
 const landmarkFilterState = Object.create(null);
+let latestPoseForHandMatching = null;
+let latestPoseTimestamp = Number.NEGATIVE_INFINITY;
 
 const clamp = (value, min = -1, max = 1) => Math.max(min, Math.min(max, value));
 
@@ -187,6 +189,18 @@ async function makeLandmarker(kind) {
 }
 
 async function configure(features) {
+	if (!features.pose) {
+		latestPoseForHandMatching = null;
+		latestPoseTimestamp = Number.NEGATIVE_INFINITY;
+		for (const key of Object.keys(landmarkFilterState)) {
+			if (key.startsWith('pose-')) delete landmarkFilterState[key];
+		}
+	}
+	if (!features.hands) {
+		for (const key of Object.keys(landmarkFilterState)) {
+			if (key.startsWith('hand-')) delete landmarkFilterState[key];
+		}
+	}
 	enabled = { face: true, pose: Boolean(features.pose), hands: Boolean(features.hands) };
 	const errors = {};
 	for (const kind of Object.keys(enabled)) {
@@ -261,6 +275,8 @@ async function processFrame(data) {
 					readImageLandmarks(image, data.bitmap.width, data.bitmap.height),
 					timestamp,
 				);
+				latestPoseForHandMatching = frame.pose;
+				latestPoseTimestamp = timestamp;
 				frame.poseWorld = filterLandmarks(
 					'pose-world',
 					readLandmarks(result.worldLandmarks?.[0]),
@@ -272,13 +288,18 @@ async function processFrame(data) {
 					: 0;
 			}
 			if (kind === 'hands') {
+				const poseForMatching = frame.pose?.length
+					? frame.pose
+					: timestamp - latestPoseTimestamp <= 120
+						? latestPoseForHandMatching
+						: null;
 				frame.hands = (result.landmarks ?? []).map((hand, index) => {
-					// Match the hand to the body wrist so pose and finger tracking use one side convention.
+					// Prefer MediaPipe's subject-side label; use the nearby pose only as a fallback.
 					const detectedSide = result.handedness?.[index]?.[0]?.categoryName?.toLowerCase();
 					const landmarks = readImageLandmarks(hand, data.bitmap.width, data.bitmap.height);
 					const wrist = landmarks[0];
-					const leftWrist = frame.pose?.[15];
-					const rightWrist = frame.pose?.[16];
+					const leftWrist = poseForMatching?.[15];
+					const rightWrist = poseForMatching?.[16];
 					const hasPoseWrists =
 						wrist &&
 						leftWrist &&
@@ -286,16 +307,17 @@ async function processFrame(data) {
 						(leftWrist.visibility ?? leftWrist.presence ?? 1) >= 0.35 &&
 						(rightWrist.visibility ?? rightWrist.presence ?? 1) >= 0.35;
 					const distanceTo = (point) => Math.hypot(wrist.x - point.x, wrist.y - point.y);
-					const side = hasPoseWrists
-						? distanceTo(leftWrist) <= distanceTo(rightWrist)
-							? 'left'
-							: 'right'
-						: detectedSide === 'right'
-							? 'right'
-							: 'left';
+					const side =
+						detectedSide === 'left' || detectedSide === 'right'
+							? detectedSide
+							: hasPoseWrists
+								? distanceTo(leftWrist) <= distanceTo(rightWrist)
+									? 'left'
+									: 'right'
+								: 'left';
 					return {
 						side,
-						landmarks: filterLandmarks(`hand-${index}`, landmarks, timestamp),
+						landmarks: filterLandmarks(`hand-${side}`, landmarks, timestamp),
 					};
 				});
 				const scores = (result.handedness ?? []).flatMap((hand) =>
