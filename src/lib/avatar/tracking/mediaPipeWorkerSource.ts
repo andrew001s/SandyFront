@@ -37,14 +37,14 @@ export class MediaPipeWorkerSource implements TrackingSourceAdapter {
 		if (this.worker) return this.readyPromise ?? Promise.resolve();
 		this.onFrame = onFrame;
 		this.onStatus = onStatus;
-		this.worker = new Worker('/face-tracking.worker.js', { type: 'module' });
+		this.worker = new Worker('/face-tracking.worker.js');
 		this.readyPromise = new Promise<void>((resolve, reject) => {
 			this.resolveReady = resolve;
 			this.rejectReady = reject;
 		});
 		this.worker.onmessage = (event: MessageEvent<WorkerMessage>) => this.handleMessage(event.data);
-		this.worker.onerror = () =>
-			this.fail(new Error('No se pudo iniciar el motor local de tracking.'));
+		this.worker.onerror = (event) =>
+			this.fail(new Error(event.message || 'No se pudo iniciar el motor local de tracking.'));
 		this.worker.postMessage({ type: 'init', features });
 		return this.readyPromise;
 	}

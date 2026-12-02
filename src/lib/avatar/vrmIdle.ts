@@ -15,6 +15,15 @@ export const VRM_IDLE_BONES = [
 	'rightHand',
 ] as const;
 
+export const VRM_RELAXED_ARM_POSE: Partial<Record<VrmIdleBoneName, VrmIdleRotation>> = {
+	leftUpperArm: { x: 0.05, y: 0.02, z: 1.35 },
+	rightUpperArm: { x: 0.05, y: -0.02, z: -1.35 },
+	leftLowerArm: { x: 0.05, y: 0.15, z: 0.05 },
+	rightLowerArm: { x: 0.05, y: -0.15, z: -0.05 },
+	leftHand: { x: 0.02, y: 0, z: 0 },
+	rightHand: { x: 0.02, y: 0, z: 0 },
+};
+
 export type VrmIdleBoneName = (typeof VRM_IDLE_BONES)[number];
 
 export interface VrmIdleSettings {
@@ -39,15 +48,6 @@ export const DEFAULT_VRM_IDLE_SETTINGS: VrmIdleSettings = {
 	swayAmount: 1,
 	speed: 1,
 	smoothSeconds: 0.35,
-};
-
-export const VRM_RELAXED_ARM_POSE: Partial<Record<VrmIdleBoneName, VrmIdleRotation>> = {
-	leftUpperArm: { x: 0.05, y: 0.02, z: 1.35 },
-	rightUpperArm: { x: 0.05, y: -0.02, z: -1.35 },
-	leftLowerArm: { x: 0.05, y: 0.15, z: 0.05 },
-	rightLowerArm: { x: 0.05, y: -0.15, z: -0.05 },
-	leftHand: { x: 0.02, y: 0, z: 0 },
-	rightHand: { x: 0.02, y: 0, z: 0 },
 };
 
 const clamp = (value: number, min: number, max: number, fallback: number): number =>

@@ -1,5 +1,7 @@
-const MEDIAPIPE_VERSION = '1.2.3';
-const MEDIAPIPE_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}`;
+const MEDIAPIPE_BASE = '/api/mediapipe';
+const MEDIAPIPE_WASM_BASE = new URL('/api/mediapipe/wasm/', self.location.origin).href;
+
+importScripts(`${MEDIAPIPE_BASE}/vision_bundle.js`);
 const TASKS = {
 	face: {
 		url: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
@@ -23,8 +25,45 @@ let enabled = { face: true, pose: false, hands: false };
 let lastRunAt = { face: 0, pose: 0, hands: 0 };
 let delegate = 'CPU';
 let queue = Promise.resolve();
+let faceMeshConnections = [];
+let faceMeshConnectionsSent = false;
+const landmarkFilterState = Object.create(null);
 
 const clamp = (value, min = -1, max = 1) => Math.max(min, Math.min(max, value));
+
+function filterLandmarks(key, landmarks, timestamp) {
+	let states = landmarkFilterState[key];
+	if (!states) {
+		states = [];
+		landmarkFilterState[key] = states;
+	}
+	return landmarks.map((point, index) => {
+		let state = states[index];
+		if (!state) {
+			state = {};
+			states[index] = state;
+		}
+		const filtered = { ...point };
+		for (const axis of ['x', 'y', 'z']) {
+			const value = point[axis];
+			if (!Number.isFinite(value)) continue;
+			const previous = state[axis];
+			if (!previous || timestamp - previous.time > 300) {
+				state[axis] = { value, raw: value, derivative: 0, time: timestamp };
+				continue;
+			}
+			const delta = Math.max(1 / 240, (timestamp - previous.time) / 1000);
+			const alpha = (cutoff) => 1 / (1 + 1 / (2 * Math.PI * cutoff * delta));
+			const derivative = (value - previous.raw) / delta;
+			const smoothDerivative = previous.derivative + alpha(1) * (derivative - previous.derivative);
+			const cutoff = 1.2 + 0.05 * Math.abs(smoothDerivative);
+			const nextValue = previous.value + alpha(cutoff) * (value - previous.value);
+			filtered[axis] = nextValue;
+			state[axis] = { value: nextValue, raw: value, derivative: smoothDerivative, time: timestamp };
+		}
+		return filtered;
+	});
+}
 
 function matrixToRotation(matrixValue) {
 	const matrix = matrixValue?.getFloatArray?.() ?? matrixValue?.data ?? matrixValue ?? null;
@@ -103,12 +142,22 @@ function readFace(result) {
 	};
 }
 
-function readLandmarks(landmarks, visibility = null) {
-	return (landmarks ?? []).map((point, index) => ({
+function readLandmarks(landmarks) {
+	return (landmarks ?? []).map((point) => ({
 		x: point.x,
 		y: point.y,
 		z: point.z,
-		...(visibility?.[index] === undefined ? {} : { visibility: visibility[index] }),
+		...(point.visibility === undefined ? {} : { visibility: point.visibility }),
+		...(point.presence === undefined ? {} : { presence: point.presence }),
+	}));
+}
+
+function readImageLandmarks(landmarks, width, height) {
+	return readLandmarks(landmarks).map((point) => ({
+		...point,
+		x: point.x * width,
+		y: point.y * height,
+		z: point.z * width,
 	}));
 }
 
@@ -116,7 +165,10 @@ async function makeLandmarker(kind) {
 	if (landmarkers[kind] || !enabled[kind]) return;
 	const Task =
 		api[{ face: 'FaceLandmarker', pose: 'PoseLandmarker', hands: 'HandLandmarker' }[kind]];
-	const baseOptions = { modelAssetPath: TASKS[kind].url, delegate };
+	// Face already owns the GPU delegate. Keep optional graphs on CPU so they do not
+	// compete for WebGL contexts or exhaust the device's GPU resources.
+	const taskDelegate = kind === 'face' ? delegate : 'CPU';
+	const baseOptions = { modelAssetPath: TASKS[kind].url, delegate: taskDelegate };
 	try {
 		landmarkers[kind] = await Task.createFromOptions(fileset, {
 			...TASKS[kind].options,
@@ -124,7 +176,7 @@ async function makeLandmarker(kind) {
 			runningMode: 'VIDEO',
 		});
 	} catch (error) {
-		if (delegate !== 'GPU') throw error;
+		if (taskDelegate !== 'GPU') throw error;
 		delegate = 'CPU';
 		landmarkers[kind] = await Task.createFromOptions(fileset, {
 			...TASKS[kind].options,
@@ -163,19 +215,16 @@ async function configure(features) {
 }
 
 async function initialize(features = {}) {
-	const { FilesetResolver, FaceLandmarker, PoseLandmarker, HandLandmarker } = await import(
-		`${MEDIAPIPE_BASE}/vision_bundle.mjs`
-	);
+	const { FilesetResolver, FaceLandmarker, PoseLandmarker, HandLandmarker } = self.Vision;
 	api = { FaceLandmarker, PoseLandmarker, HandLandmarker };
-	fileset = await FilesetResolver.forVisionTasks(`${MEDIAPIPE_BASE}/wasm`, true);
-	try {
-		delegate = 'GPU';
-		await makeLandmarker('face');
-	} catch {
-		delegate = 'CPU';
-		landmarkers.face = null;
-		await makeLandmarker('face');
-	}
+	faceMeshConnections = (FaceLandmarker.FACE_LANDMARKS_TESSELATION ?? []).map(({ start, end }) => [
+		start,
+		end,
+	]);
+	faceMeshConnectionsSent = false;
+	fileset = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_BASE);
+	delegate = 'CPU';
+	await makeLandmarker('face');
 	return configure(features);
 }
 
@@ -183,7 +232,13 @@ async function processFrame(data) {
 	if (!landmarkers.face || !data.bitmap) return;
 	const startedAt = performance.now();
 	const timestamp = Number(data.timestamp);
-	const frame = { source: 'mediapipe-camera', timestamp, inferenceMs: 0 };
+	const frame = {
+		source: 'mediapipe-camera',
+		timestamp,
+		inferenceMs: 0,
+		imageWidth: data.bitmap.width,
+		imageHeight: data.bitmap.height,
+	};
 	const confidence = {};
 	try {
 		for (const kind of ['face', 'pose', 'hands']) {
@@ -191,22 +246,58 @@ async function processFrame(data) {
 			if (!tracker || timestamp - lastRunAt[kind] < RATES_MS[kind]) continue;
 			lastRunAt[kind] = timestamp;
 			const result = tracker.detectForVideo(data.bitmap, timestamp);
-			if (kind === 'face') frame.face = readFace(result);
+			if (kind === 'face') {
+				frame.face = readFace(result);
+				frame.faceLandmarks = filterLandmarks(
+					'face-mesh',
+					readImageLandmarks(result.faceLandmarks?.[0], data.bitmap.width, data.bitmap.height),
+					timestamp,
+				);
+			}
 			if (kind === 'pose') {
 				const image = result.landmarks?.[0];
-				frame.pose = readLandmarks(image);
+				frame.pose = filterLandmarks(
+					'pose-image',
+					readImageLandmarks(image, data.bitmap.width, data.bitmap.height),
+					timestamp,
+				);
+				frame.poseWorld = filterLandmarks(
+					'pose-world',
+					readLandmarks(result.worldLandmarks?.[0]),
+					timestamp,
+				);
 				confidence.pose = image?.length
-					? image.reduce((sum, point) => sum + (point.visibility ?? 1), 0) / image.length
+					? image.reduce((sum, point) => sum + (point.visibility ?? point.presence ?? 1), 0) /
+						image.length
 					: 0;
 			}
 			if (kind === 'hands') {
-				frame.hands = (result.landmarks ?? []).map((hand, index) => ({
-					side:
-						result.handedness?.[index]?.[0]?.categoryName?.toLowerCase() === 'left'
+				frame.hands = (result.landmarks ?? []).map((hand, index) => {
+					// Match the hand to the body wrist so pose and finger tracking use one side convention.
+					const detectedSide = result.handedness?.[index]?.[0]?.categoryName?.toLowerCase();
+					const landmarks = readImageLandmarks(hand, data.bitmap.width, data.bitmap.height);
+					const wrist = landmarks[0];
+					const leftWrist = frame.pose?.[15];
+					const rightWrist = frame.pose?.[16];
+					const hasPoseWrists =
+						wrist &&
+						leftWrist &&
+						rightWrist &&
+						(leftWrist.visibility ?? leftWrist.presence ?? 1) >= 0.35 &&
+						(rightWrist.visibility ?? rightWrist.presence ?? 1) >= 0.35;
+					const distanceTo = (point) => Math.hypot(wrist.x - point.x, wrist.y - point.y);
+					const side = hasPoseWrists
+						? distanceTo(leftWrist) <= distanceTo(rightWrist)
 							? 'left'
-							: 'right',
-					landmarks: readLandmarks(hand),
-				}));
+							: 'right'
+						: detectedSide === 'right'
+							? 'right'
+							: 'left';
+					return {
+						side,
+						landmarks: filterLandmarks(`hand-${index}`, landmarks, timestamp),
+					};
+				});
 				const scores = (result.handedness ?? []).flatMap((hand) =>
 					hand.map((category) => category.score ?? 0),
 				);
@@ -214,6 +305,10 @@ async function processFrame(data) {
 					? scores.reduce((sum, score) => sum + score, 0) / scores.length
 					: 0;
 			}
+		}
+		if (!faceMeshConnectionsSent) {
+			frame.faceMeshConnections = faceMeshConnections;
+			faceMeshConnectionsSent = true;
 		}
 		if (Object.keys(confidence).length) frame.confidence = confidence;
 		frame.inferenceMs = performance.now() - startedAt;
@@ -242,6 +337,7 @@ self.onmessage = ({ data }) => {
 		})
 		.catch((error) => {
 			if (data.bitmap) data.bitmap.close();
+			console.error('[MediaPipe worker]', error);
 			self.postMessage({
 				type: 'error',
 				message: error instanceof Error ? error.message : 'Falló el motor local de tracking.',

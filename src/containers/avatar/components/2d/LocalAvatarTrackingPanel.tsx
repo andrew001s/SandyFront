@@ -3,7 +3,12 @@
 import { Switch } from '@/components/ui/switch';
 import { FaceTrackingProcessor } from '@/lib/avatar/tracking/faceProcessor';
 import { trackingSourceRegistry } from '@/lib/avatar/tracking/sourceRegistry';
-import type { TrackingFrame, TrackingSourceStatus } from '@/lib/avatar/tracking/types';
+import type {
+	TrackingFrame,
+	TrackingHand,
+	TrackingLandmark,
+	TrackingSourceStatus,
+} from '@/lib/avatar/tracking/types';
 import { vrmManager } from '@/lib/avatar/vrmManager';
 import { avatar2dManager } from '@/lib/avatar2d/avatar2dManager';
 import type { Avatar2dFaceTracking } from '@/lib/avatar2d/types';
@@ -11,6 +16,70 @@ import { Camera, Loader2, Mic, RotateCcw, ScanFace, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 type TrackingStatus = 'idle' | 'loading' | 'active' | 'no-face' | 'error';
+type ArmTrackingStatus = 'off' | 'camera-off' | 'searching' | 'none' | 'partial' | 'ready';
+
+const BODY_MIRROR_PAIRS = [
+	[11, 12],
+	[13, 14],
+	[15, 16],
+	[17, 18],
+	[19, 20],
+	[21, 22],
+] as const;
+const POSE_CONNECTIONS: Array<[number, number]> = [
+	[11, 12],
+	[11, 13],
+	[13, 15],
+	[12, 14],
+	[14, 16],
+	[11, 23],
+	[12, 24],
+	[23, 24],
+	[15, 17],
+	[15, 19],
+	[15, 21],
+	[16, 18],
+	[16, 20],
+	[16, 22],
+];
+const HAND_CONNECTIONS: Array<[number, number]> = [
+	[0, 1],
+	[1, 2],
+	[2, 3],
+	[3, 4],
+	[0, 5],
+	[5, 6],
+	[6, 7],
+	[7, 8],
+	[5, 9],
+	[9, 10],
+	[10, 11],
+	[11, 12],
+	[9, 13],
+	[13, 14],
+	[14, 15],
+	[15, 16],
+	[13, 17],
+	[17, 18],
+	[18, 19],
+	[19, 20],
+	[0, 17],
+];
+
+function mirrorLandmarks(landmarks: TrackingLandmark[], width: number): TrackingLandmark[] {
+	const mirrored = landmarks.map((point) => ({ ...point, x: width - point.x }));
+	for (const [left, right] of BODY_MIRROR_PAIRS) {
+		[mirrored[left], mirrored[right]] = [mirrored[right] ?? mirrored[left], mirrored[left]];
+	}
+	return mirrored;
+}
+
+function mirrorTrackedHands(hands: TrackingHand[], width: number): TrackingHand[] {
+	return hands.map((hand) => ({
+		side: hand.side === 'left' ? 'right' : 'left',
+		landmarks: hand.landmarks.map((point) => ({ ...point, x: width - point.x })),
+	}));
+}
 
 const neutralFace: Avatar2dFaceTracking = {
 	angleX: 0,
@@ -51,6 +120,17 @@ export function LocalAvatarTrackingPanel({
 	target?: 'avatar2d' | 'vrm';
 }) {
 	const videoRef = useRef<HTMLVideoElement | null>(null);
+	const trackingCanvasRef = useRef<HTMLCanvasElement | null>(null);
+	const trackingOverlayRef = useRef({
+		face: [] as TrackingLandmark[],
+		faceConnections: [] as Array<[number, number]>,
+		pose: [] as TrackingLandmark[],
+		hands: [] as TrackingHand[],
+		width: 0,
+		height: 0,
+	});
+	const bodyMirrorRef = useRef(true);
+	const privacyPreviewRef = useRef(false);
 	const cameraStreamRef = useRef<MediaStream | null>(null);
 	const cameraSourceRef = useRef<ReturnType<typeof trackingSourceRegistry.create> | null>(null);
 	const cameraFrameRequestRef = useRef<number | null>(null);
@@ -70,13 +150,119 @@ export function LocalAvatarTrackingPanel({
 	const [microphoneLevel, setMicrophoneLevel] = useState(0);
 	const [error, setError] = useState<string | null>(null);
 	const [poseEnabled, setPoseEnabled] = useState(false);
+	const [armTrackingStatus, setArmTrackingStatus] = useState<ArmTrackingStatus>('off');
 	const [handsEnabled, setHandsEnabled] = useState(false);
+	const [handsDetected, setHandsDetected] = useState(0);
+	const [detectedHandSides, setDetectedHandSides] = useState<Array<'left' | 'right'>>([]);
 	const [calibrating, setCalibrating] = useState(false);
 	const [calibrationProgress, setCalibrationProgress] = useState(0);
-	const [inferenceMs, setInferenceMs] = useState(0);
 	const [trackingDelegate, setTrackingDelegate] = useState('');
 	const [optionalErrors, setOptionalErrors] = useState<Record<string, string>>({});
 	const [sensitivity, setSensitivity] = useState(1);
+	const [mirrorHorizontal, setMirrorHorizontal] = useState(true);
+	const [mirrorBodyTracking, setMirrorBodyTracking] = useState(true);
+	const [privacyPreview, setPrivacyPreview] = useState(false);
+	const [mediaDevices, setMediaDevices] = useState<MediaDeviceInfo[]>([]);
+	const [cameraDeviceId, setCameraDeviceId] = useState('');
+	const [microphoneDeviceId, setMicrophoneDeviceId] = useState('');
+	const refreshMediaDevices = useCallback(async () => {
+		if (!navigator.mediaDevices?.enumerateDevices) return;
+		try {
+			setMediaDevices(await navigator.mediaDevices.enumerateDevices());
+		} catch {
+			// El selector seguirá usando el dispositivo predeterminado.
+		}
+	}, []);
+	useEffect(() => {
+		void refreshMediaDevices();
+		navigator.mediaDevices?.addEventListener('devicechange', refreshMediaDevices);
+		return () => navigator.mediaDevices?.removeEventListener('devicechange', refreshMediaDevices);
+	}, [refreshMediaDevices]);
+	useEffect(() => {
+		if (!open || cameraStatus === 'idle' || cameraStatus === 'error') return;
+		let animationFrame = 0;
+		const drawPreview = () => {
+			const canvas = trackingCanvasRef.current;
+			const video = videoRef.current;
+			const context = canvas?.getContext('2d');
+			if (!canvas || !context) return;
+			const bounds = canvas.getBoundingClientRect();
+			const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+			const width = Math.max(1, Math.round(bounds.width * pixelRatio));
+			const height = Math.max(1, Math.round(bounds.height * pixelRatio));
+			if (canvas.width !== width || canvas.height !== height) {
+				canvas.width = width;
+				canvas.height = height;
+			}
+			context.setTransform(1, 0, 0, 1, 0, 0);
+			context.fillStyle = privacyPreviewRef.current ? '#10142b' : '#05070e';
+			context.fillRect(0, 0, width, height);
+			context.scale(pixelRatio, pixelRatio);
+			const previewWidth = bounds.width;
+			const previewHeight = bounds.height;
+			const sourceWidth = video?.videoWidth || trackingOverlayRef.current.width;
+			const sourceHeight = video?.videoHeight || trackingOverlayRef.current.height;
+			if (sourceWidth > 0 && sourceHeight > 0) {
+				const scale = Math.max(previewWidth / sourceWidth, previewHeight / sourceHeight);
+				const offsetX = (previewWidth - sourceWidth * scale) / 2;
+				const offsetY = (previewHeight - sourceHeight * scale) / 2;
+				context.save();
+				context.translate(previewWidth, 0);
+				context.scale(-1, 1);
+				context.translate(offsetX, offsetY);
+				context.scale(scale, scale);
+				if (
+					!privacyPreviewRef.current &&
+					video &&
+					video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+				) {
+					context.drawImage(video, 0, 0, sourceWidth, sourceHeight);
+				}
+
+				const drawConnections = (
+					points: TrackingLandmark[],
+					connections: Array<[number, number]>,
+					color: string,
+				) => {
+					context.beginPath();
+					for (const [start, end] of connections) {
+						const from = points[start];
+						const to = points[end];
+						if (!from || !to) continue;
+						context.moveTo(from.x, from.y);
+						context.lineTo(to.x, to.y);
+					}
+					context.strokeStyle = color;
+					context.lineWidth = Math.max(0.6, 1 / scale);
+					context.stroke();
+				};
+				const overlay = trackingOverlayRef.current;
+				drawConnections(overlay.face, overlay.faceConnections, '#70f4dfbb');
+				drawConnections(overlay.pose, POSE_CONNECTIONS, '#f2db69');
+				for (const hand of overlay.hands) {
+					drawConnections(hand.landmarks, HAND_CONNECTIONS, '#ff75ca');
+					context.fillStyle = '#fff0fa';
+					for (const point of hand.landmarks) {
+						context.beginPath();
+						context.arc(point.x, point.y, 2 / scale, 0, Math.PI * 2);
+						context.fill();
+					}
+				}
+				context.restore();
+			}
+			animationFrame = requestAnimationFrame(drawPreview);
+		};
+		animationFrame = requestAnimationFrame(drawPreview);
+		return () => {
+			cancelAnimationFrame(animationFrame);
+			const canvas = trackingCanvasRef.current;
+			const context = canvas?.getContext('2d');
+			if (canvas && context) {
+				context.setTransform(1, 0, 0, 1, 0, 0);
+				context.clearRect(0, 0, canvas.width, canvas.height);
+			}
+		};
+	}, [cameraStatus, open]);
 	const publishFaceFrame = useCallback(
 		(frame: Avatar2dFaceTracking | null) => {
 			if (target === 'vrm') vrmManager.setFaceTracking(frame);
@@ -109,6 +295,24 @@ export function LocalAvatarTrackingPanel({
 		cameraStreamRef.current = null;
 		faceFrameRef.current = null;
 		rawFaceFrameRef.current = null;
+		const previewContext = trackingCanvasRef.current?.getContext('2d');
+		if (trackingCanvasRef.current && previewContext) {
+			previewContext.setTransform(1, 0, 0, 1, 0, 0);
+			previewContext.clearRect(
+				0,
+				0,
+				trackingCanvasRef.current.width,
+				trackingCanvasRef.current.height,
+			);
+		}
+		trackingOverlayRef.current = {
+			face: [],
+			faceConnections: trackingOverlayRef.current.faceConnections,
+			pose: [],
+			hands: [],
+			width: 0,
+			height: 0,
+		};
 		faceProcessorRef.current.reset();
 		setCalibrationProgress(0);
 		setCalibrating(false);
@@ -119,11 +323,14 @@ export function LocalAvatarTrackingPanel({
 			vrmManager.setHandTracking(null);
 		}
 		setCameraStatus('idle');
+		setHandsDetected(0);
+		setDetectedHandSides([]);
+		setArmTrackingStatus(poseEnabled ? 'camera-off' : 'off');
 		if (!microphoneActiveRef.current) {
 			publishMouth(0, 0);
 			publishSpeaking(false);
 		}
-	}, [publishFaceFrame, publishMouth, publishSpeaking, target]);
+	}, [poseEnabled, publishFaceFrame, publishMouth, publishSpeaking, target]);
 
 	const stopMicrophone = useCallback(async () => {
 		if (microphoneFrameRequestRef.current !== null) {
@@ -170,7 +377,13 @@ export function LocalAvatarTrackingPanel({
 
 	const handleTrackingFrame = useCallback(
 		(frame: TrackingFrame) => {
-			setInferenceMs(frame.inferenceMs);
+			const overlay = trackingOverlayRef.current;
+			overlay.width = frame.imageWidth ?? overlay.width;
+			overlay.height = frame.imageHeight ?? overlay.height;
+			if ('faceLandmarks' in frame) overlay.face = frame.faceLandmarks ?? [];
+			if (frame.faceMeshConnections) overlay.faceConnections = frame.faceMeshConnections;
+			if ('pose' in frame) overlay.pose = frame.pose ?? [];
+			if ('hands' in frame) overlay.hands = frame.hands ?? [];
 			if ('face' in frame) {
 				const incoming = frame.face ?? null;
 				rawFaceFrameRef.current = incoming;
@@ -192,8 +405,34 @@ export function LocalAvatarTrackingPanel({
 				setCalibrationProgress(faceProcessorRef.current.calibrationProgress);
 				setCalibrating(faceProcessorRef.current.isCalibrating);
 			}
-			if (target === 'vrm' && 'pose' in frame) vrmManager.setPoseTracking(frame.pose ?? null);
-			if (target === 'vrm' && 'hands' in frame) vrmManager.setHandTracking(frame.hands ?? null);
+			if (target === 'vrm' && 'pose' in frame) {
+				const landmarks = frame.pose ?? [];
+				const visibleArms = [
+					[11, 13, 15],
+					[12, 14, 16],
+				].filter((indices) =>
+					indices.every((index) => {
+						const point = landmarks[index];
+						return point && (point.visibility ?? point.presence ?? 1) >= 0.35;
+					}),
+				).length;
+				setArmTrackingStatus(visibleArms === 2 ? 'ready' : visibleArms === 1 ? 'partial' : 'none');
+				vrmManager.setPoseTracking(
+					bodyMirrorRef.current && frame.imageWidth
+						? mirrorLandmarks(landmarks, frame.imageWidth)
+						: landmarks,
+				);
+			}
+			if (target === 'vrm' && 'hands' in frame) {
+				const hands = frame.hands ?? [];
+				setHandsDetected(hands.length);
+				setDetectedHandSides(hands.map(({ side }) => side));
+				vrmManager.setHandTracking(
+					bodyMirrorRef.current && frame.imageWidth
+						? mirrorTrackedHands(hands, frame.imageWidth)
+						: hands,
+				);
+			}
 		},
 		[publishFaceFrame, publishMouth, publishSpeaking, target],
 	);
@@ -212,18 +451,27 @@ export function LocalAvatarTrackingPanel({
 		[stopCamera],
 	);
 
-	const startCamera = async () => {
+	const startCamera = async (requestedDeviceId = cameraDeviceId) => {
+		if (cameraStreamRef.current || cameraSourceRef.current) stopCamera();
 		setError(null);
 		setCameraStatus('loading');
+		if (poseEnabled) setArmTrackingStatus('searching');
 		try {
 			if (!navigator.mediaDevices?.getUserMedia) {
 				throw new Error('Este navegador no permite usar la cámara en esta página.');
 			}
 			const stream = await navigator.mediaDevices.getUserMedia({
-				video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+				video: {
+					...(requestedDeviceId
+						? { deviceId: { exact: requestedDeviceId } }
+						: { facingMode: 'user' }),
+					width: { ideal: 640 },
+					height: { ideal: 480 },
+				},
 				audio: false,
 			});
 			cameraStreamRef.current = stream;
+			await refreshMediaDevices();
 			if (!videoRef.current) throw new Error('No se encontró el visor de cámara.');
 			videoRef.current.srcObject = stream;
 			await videoRef.current.play();
@@ -271,17 +519,24 @@ export function LocalAvatarTrackingPanel({
 		}
 	};
 
-	const startMicrophone = async () => {
+	const startMicrophone = async (requestedDeviceId = microphoneDeviceId) => {
 		setError(null);
 		try {
 			if (!navigator.mediaDevices?.getUserMedia) {
 				throw new Error('Este navegador no permite usar el micrófono en esta página.');
 			}
+			if (microphoneStreamRef.current) await stopMicrophone();
 			const stream = await navigator.mediaDevices.getUserMedia({
-				audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
+				audio: {
+					...(requestedDeviceId ? { deviceId: { exact: requestedDeviceId } } : {}),
+					echoCancellation: true,
+					noiseSuppression: true,
+					autoGainControl: false,
+				},
 				video: false,
 			});
 			microphoneStreamRef.current = stream;
+			await refreshMediaDevices();
 			const context = new AudioContext();
 			microphoneContextRef.current = context;
 			await context.resume();
@@ -329,12 +584,24 @@ export function LocalAvatarTrackingPanel({
 		setSensitivity(value);
 		faceProcessorRef.current.setSensitivity(value);
 	};
+	const updateMirrorHorizontal = (value: boolean) => {
+		setMirrorHorizontal(value);
+		faceProcessorRef.current.setMirrorX(value);
+	};
 
 	const updateFeature = (feature: 'pose' | 'hands', enabled: boolean) => {
 		const next = { ...enabledFeaturesRef.current, [feature]: enabled };
 		enabledFeaturesRef.current = next;
-		if (feature === 'pose') setPoseEnabled(enabled);
-		else setHandsEnabled(enabled);
+		if (feature === 'pose') {
+			setPoseEnabled(enabled);
+			setArmTrackingStatus(enabled ? 'searching' : 'off');
+			if (!enabled) trackingOverlayRef.current.pose = [];
+		} else {
+			setHandsEnabled(enabled);
+			setHandsDetected(0);
+			setDetectedHandSides([]);
+			if (!enabled) trackingOverlayRef.current.hands = [];
+		}
 		if (cameraSourceRef.current?.ready) {
 			cameraSourceRef.current.setFeatures({ face: true, ...next });
 			if (target === 'vrm' && !enabled) {
@@ -391,15 +658,68 @@ export function LocalAvatarTrackingPanel({
 						</div>
 						<span className='text-[11px] text-muted-foreground'>{cameraLabel}</span>
 					</div>
-					<video
-						ref={videoRef}
-						aria-label='Vista previa local de la cámara'
-						hidden={cameraStatus === 'idle' || cameraStatus === 'error'}
-						className='aspect-video w-full rounded-md bg-black object-cover [transform:scaleX(-1)]'
-						playsInline
-						muted
-						autoPlay
-					/>
+					<label className='block space-y-1 text-xs'>
+						<span className='text-muted-foreground'>Dispositivo de cámara</span>
+						<select
+							value={cameraDeviceId}
+							onChange={(event) => {
+								const id = event.currentTarget.value;
+								setCameraDeviceId(id);
+								if (cameraStreamRef.current) void startCamera(id);
+							}}
+							className='min-h-9 w-full rounded-md border border-border bg-background px-2 text-xs'
+						>
+							<option value=''>Cámara predeterminada</option>
+							{mediaDevices
+								.filter((device) => device.kind === 'videoinput')
+								.map((device, index) => (
+									<option key={device.deviceId} value={device.deviceId}>
+										{device.label || `Cámara ${index + 1}`}
+									</option>
+								))}
+						</select>
+					</label>
+					<div className='relative aspect-video w-full overflow-hidden rounded-md bg-black'>
+						<video
+							ref={videoRef}
+							className='pointer-events-none absolute inset-0 size-full opacity-0'
+							playsInline
+							muted
+							autoPlay
+						/>
+						<canvas
+							ref={trackingCanvasRef}
+							role='img'
+							aria-label={
+								privacyPreview
+									? 'Vista privada con malla de seguimiento, sin imagen de cámara'
+									: 'Vista de cámara con mallas de rostro y manos'
+							}
+							className='absolute inset-0 size-full'
+						/>
+						{privacyPreview && cameraStatus !== 'idle' && cameraStatus !== 'error' && (
+							<span className='absolute top-2 left-2 rounded-full border border-primary/30 bg-background/90 px-2 py-1 font-medium text-[10px] text-primary'>
+								Vista privada · solo malla
+							</span>
+						)}
+					</div>
+					<label className='flex items-start gap-2 text-xs'>
+						<input
+							type='checkbox'
+							checked={privacyPreview}
+							onChange={(event) => {
+								privacyPreviewRef.current = event.currentTarget.checked;
+								setPrivacyPreview(event.currentTarget.checked);
+							}}
+							className='mt-0.5 accent-primary'
+						/>
+						<span>
+							<span className='block font-medium'>Modo incógnito</span>
+							<span className='text-muted-foreground'>
+								Oculta el video; muestra solo la malla local.
+							</span>
+						</span>
+					</label>
 					<div className='flex gap-2'>
 						{cameraStatus === 'idle' || cameraStatus === 'error' ? (
 							<button
@@ -451,6 +771,15 @@ export function LocalAvatarTrackingPanel({
 							className='w-full accent-primary'
 						/>
 					</label>
+					<label className='flex items-center gap-2 text-xs'>
+						<input
+							type='checkbox'
+							checked={mirrorHorizontal}
+							onChange={(event) => updateMirrorHorizontal(event.currentTarget.checked)}
+							className='accent-primary'
+						/>
+						Espejo horizontal (invierte izquierda y derecha)
+					</label>
 					{trackingDelegate && (
 						<p className='text-[10px] text-muted-foreground'>
 							Procesamiento local {trackingDelegate}
@@ -461,6 +790,34 @@ export function LocalAvatarTrackingPanel({
 				{target === 'vrm' && (
 					<section className='space-y-3 rounded-lg border border-border bg-background/60 p-3'>
 						<h3 className='font-medium text-sm'>Seguimiento adicional</h3>
+						<label
+							className='flex items-center justify-between gap-3 text-xs'
+							htmlFor='tracking-body-mirror'
+						>
+							<span>
+								<span className='block font-medium'>Espejo corporal</span>
+								<span className='text-muted-foreground'>Invierte izquierda y derecha.</span>
+							</span>
+							<Switch
+								id='tracking-body-mirror'
+								checked={mirrorBodyTracking}
+								onCheckedChange={(value) => {
+									bodyMirrorRef.current = value;
+									setMirrorBodyTracking(value);
+									const current = trackingOverlayRef.current;
+									const poseForRig =
+										value && current.width > 0
+											? mirrorLandmarks(current.pose, current.width)
+											: current.pose;
+									const handsForRig =
+										value && current.width > 0
+											? mirrorTrackedHands(current.hands, current.width)
+											: current.hands;
+									vrmManager.setPoseTracking(poseForRig);
+									vrmManager.setHandTracking(handsForRig);
+								}}
+							/>
+						</label>
 						<label
 							className='flex items-center justify-between gap-3 text-xs'
 							htmlFor='tracking-pose'
@@ -475,13 +832,30 @@ export function LocalAvatarTrackingPanel({
 								onCheckedChange={(value) => updateFeature('pose', value)}
 							/>
 						</label>
+						{poseEnabled && (
+							<output className='block text-[11px] leading-4'>
+								{armTrackingStatus === 'ready'
+									? 'Ambos brazos detectados.'
+									: armTrackingStatus === 'partial'
+										? 'Solo detecto un brazo. Coloca ambos dentro del encuadre.'
+										: armTrackingStatus === 'searching'
+											? 'Encuadra hombros, codos y muñecas.'
+											: armTrackingStatus === 'camera-off'
+												? 'Activa la cámara para rastrear los brazos.'
+												: 'No detecto los brazos. Aleja la cámara y muestra hombros, codos y muñecas.'}
+							</output>
+						)}
 						<label
 							className='flex items-center justify-between gap-3 text-xs'
 							htmlFor='tracking-hands'
 						>
 							<span>
 								<span className='block font-medium'>Dedos</span>
-								<span className='text-muted-foreground'>24 análisis por segundo</span>
+								<span className='text-muted-foreground'>
+									{handsEnabled
+										? `${handsDetected} ${handsDetected === 1 ? 'mano' : 'manos'}${detectedHandSides.length ? ` · ${detectedHandSides.join(' y ')}` : ''} · 24 análisis/s`
+										: '24 análisis por segundo'}
+								</span>
 							</span>
 							<Switch
 								id='tracking-hands'
@@ -490,15 +864,10 @@ export function LocalAvatarTrackingPanel({
 							/>
 						</label>
 						{(optionalErrors.pose || optionalErrors.hands) && (
-							<output className='text-[11px] text-amber-600'>
-								{optionalErrors.pose && 'No se cargó el modelo corporal. '}
-								{optionalErrors.hands && 'No se cargó el modelo de manos.'}
+							<output className='block space-y-1 text-[11px] text-amber-600'>
+								{optionalErrors.pose && <p>Modelo corporal: {optionalErrors.pose}</p>}
+								{optionalErrors.hands && <p>Modelo de manos: {optionalErrors.hands}</p>}
 							</output>
-						)}
-						{cameraStatus === 'active' && inferenceMs > 0 && (
-							<p className='text-[10px] text-muted-foreground'>
-								Inferencia: {inferenceMs.toFixed(1)} ms por fotograma reciente
-							</p>
 						)}
 					</section>
 				)}
@@ -513,6 +882,27 @@ export function LocalAvatarTrackingPanel({
 							{microphoneActive ? 'Activo' : 'Apagado'}
 						</span>
 					</div>
+					<label className='block space-y-1 text-xs'>
+						<span className='text-muted-foreground'>Dispositivo de micrófono</span>
+						<select
+							value={microphoneDeviceId}
+							onChange={(event) => {
+								const id = event.currentTarget.value;
+								setMicrophoneDeviceId(id);
+								if (microphoneActiveRef.current) void startMicrophone(id);
+							}}
+							className='min-h-9 w-full rounded-md border border-border bg-background px-2 text-xs'
+						>
+							<option value=''>Micrófono predeterminado</option>
+							{mediaDevices
+								.filter((device) => device.kind === 'audioinput')
+								.map((device, index) => (
+									<option key={device.deviceId} value={device.deviceId}>
+										{device.label || `Micrófono ${index + 1}`}
+									</option>
+								))}
+						</select>
+					</label>
 					<div
 						role='meter'
 						aria-label='Nivel local del micrófono'

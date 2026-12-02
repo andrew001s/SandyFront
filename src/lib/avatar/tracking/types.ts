@@ -7,6 +7,7 @@ export interface TrackingLandmark {
 	y: number;
 	z: number;
 	visibility?: number;
+	presence?: number;
 }
 
 export interface TrackingHand {
@@ -14,7 +15,7 @@ export interface TrackingHand {
 	landmarks: TrackingLandmark[];
 }
 
-/** Normalized, device-local result shared by tracker sources and avatar adapters. */
+/** Device-local result shared by tracker sources and avatar adapters. */
 export interface TrackingFrame {
 	source: TrackingSourceId;
 	timestamp: number;
@@ -23,8 +24,13 @@ export interface TrackingFrame {
 		pose?: number;
 		hands?: number;
 	};
+	imageWidth?: number;
+	imageHeight?: number;
 	face?: Avatar2dFaceTracking | null;
+	faceLandmarks?: TrackingLandmark[] | null;
+	faceMeshConnections?: Array<[number, number]>;
 	pose?: TrackingLandmark[] | null;
+	poseWorld?: TrackingLandmark[] | null;
 	hands?: TrackingHand[] | null;
 }
 

@@ -40,6 +40,7 @@ export class FaceTrackingProcessor {
 		'angleX' | 'angleY' | 'angleZ' | 'eyeBallX' | 'eyeBallY' | 'headRotation'
 	> | null = null;
 	private sensitivity = 1;
+	private mirrorX = true;
 
 	public get isCalibrating(): boolean {
 		return this.calibrationSamples.length > 0 && this.calibrationSamples.length < 30;
@@ -59,6 +60,10 @@ export class FaceTrackingProcessor {
 
 	public setSensitivity(value: number): void {
 		this.sensitivity = Math.max(0.5, Math.min(2.5, value));
+	}
+
+	public setMirrorX(value: boolean): void {
+		this.mirrorX = value;
 	}
 
 	public reset(): void {
@@ -94,6 +99,13 @@ export class FaceTrackingProcessor {
 							: frame.headRotation,
 				}
 			: frame;
+		if (this.mirrorX) {
+			calibrated.angleX *= -1;
+			calibrated.eyeBallX *= -1;
+			if (calibrated.headRotation) {
+				calibrated.headRotation = { ...calibrated.headRotation, yaw: -calibrated.headRotation.yaw };
+			}
+		}
 		calibrated.angleX *= this.sensitivity;
 		calibrated.angleY *= this.sensitivity;
 		calibrated.angleZ *= this.sensitivity;
