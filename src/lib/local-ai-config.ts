@@ -8,11 +8,26 @@ import type { SettingsPayload } from '@/api/settings';
  */
 const LOCAL_AI_URL_KEY = 'sandy_local_ai_url';
 const LOCAL_AI_MODEL_KEY = 'sandy_local_ai_model';
+const LOCAL_AI_MODE_KEY = 'sandy_local_ai_mode';
+
+export type LocalAiMode = 'api' | 'webgpu';
 
 export type LocalAiSettings = {
 	baseUrl: string;
 	model: string;
 };
+
+export function getStoredLocalAiMode(): LocalAiMode {
+	return read(LOCAL_AI_MODE_KEY) === 'webgpu' ? 'webgpu' : 'api';
+}
+
+export function storeLocalAiMode(mode: LocalAiMode): void {
+	write(LOCAL_AI_MODE_KEY, mode);
+}
+
+export function isBrowserWebGpuAvailable(): boolean {
+	return typeof window !== 'undefined' && window.isSecureContext && 'gpu' in navigator;
+}
 
 const read = (key: string): string => {
 	if (typeof window === 'undefined') {

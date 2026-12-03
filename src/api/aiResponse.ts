@@ -7,6 +7,10 @@ import { fetchLocalAiContext } from '@/api/localAiContext';
 import { classifyLocalMessage, executeLocalOrder, fetchLocalStats } from '@/api/localOrders';
 import { type AvatarReactionDecision, streamResponseGemini } from '@/api/streamGemini';
 import type { AiProvider } from '@/lib/ai-provider';
+import { getStoredLocalAiMode } from '@/lib/local-ai-config';
+import { buildLocalBrowserPrompt } from '@/lib/localAiPrompt';
+import { streamLocalBrowserAi } from '@/lib/localBrowserAi';
+import { getStoredLocalBrowserModel } from '@/lib/localBrowserModels';
 
 export type AiStreamRequest = {
 	provider: AiProvider;
@@ -15,6 +19,7 @@ export type AiStreamRequest = {
 	signal?: AbortSignal;
 	source?: 'microphone' | 'chat';
 	onReaction?: (decision: AvatarReactionDecision) => void;
+	onLocalStatus?: (detail: string) => void;
 };
 
 /**
@@ -29,6 +34,37 @@ export type AiStreamRequest = {
  */
 export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerator<string> {
 	if (request.provider === 'local') {
+		if (getStoredLocalAiMode() === 'webgpu') {
+			request.onLocalStatus?.('Obteniendo contexto de Sandy…');
+			let context: Awaited<ReturnType<typeof fetchLocalAiContext>>;
+			try {
+				context = await fetchLocalAiContext(request.signal);
+			} catch (error) {
+				if (request.signal?.aborted) throw error;
+				throw new Error(
+					'No se pudo cargar la personalidad desde SandyCore. Revisa la conexión y vuelve a intentarlo.',
+					{ cause: error },
+				);
+			}
+			if (!context.systemPrompt.trim()) {
+				throw new Error(
+					'SandyCore devolvió el contexto de personalidad vacío. Guarda de nuevo la personalidad en Configuración.',
+				);
+			}
+
+			yield* streamLocalBrowserAi(
+				buildLocalBrowserPrompt(
+					context.systemPrompt,
+					request.source === 'microphone' ? 'voice' : 'chat',
+				),
+				request.message,
+				request.signal,
+				request.onLocalStatus,
+				getStoredLocalBrowserModel(),
+			);
+			return;
+		}
+
 		if (!request.local?.baseUrl) {
 			throw new Error('Falta la URL del modelo local');
 		}

@@ -12,7 +12,11 @@ import { useVoiceErrorReporter } from '@/hooks/useVoiceErrorReporter';
 import { getAiErrorCode, getAiErrorMessage } from '@/lib/ai-errors';
 import { getStoredAiProvider } from '@/lib/ai-provider';
 import { AudioQueueManager } from '@/lib/audioQueueSingleton';
-import { resolveLocalAiSettings } from '@/lib/local-ai-config';
+import {
+	getStoredLocalAiMode,
+	isBrowserWebGpuAvailable,
+	resolveLocalAiSettings,
+} from '@/lib/local-ai-config';
 import { createLocalSpeechDetector } from '@/lib/localSpeechDetector';
 import { LocalSttClient, type LocalSttStatus } from '@/lib/localSttClient';
 import { trackAiResponseSucceeded } from '@/lib/posthog-activation';
@@ -304,7 +308,18 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 				console.error('Error al obtener respuesta de audio:', error);
 				// El backend devuelve un código estable; el texto sale del catálogo
 				// local para que el usuario sepa qué hacer, no solo que falló.
-				toast.error(getAiErrorMessage(error));
+				const responseError =
+					error && typeof error === 'object' && 'response' in error
+						? (error as { response?: { data?: { error?: { message?: string } } } }).response?.data
+								?.error?.message
+						: undefined;
+				const detail = responseError || (error instanceof Error ? error.message : String(error));
+				if (effectiveAiProvider === 'local') {
+					const visibleDetail = detail.slice(0, 220);
+					toast.error(`La IA local no pudo responder: ${visibleDetail}`);
+				} else {
+					toast.error(getAiErrorMessage(error));
+				}
 				posthog.capture('ai_request_failed', {
 					code: getAiErrorCode(error),
 					provider: effectiveAiProvider,
@@ -503,6 +518,8 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 				localAi: resolveLocalAiSettings(settings ?? null),
 				sttProvider: effectiveSttProvider,
 				browserSupportsSpeechRecognition,
+				localAiMode: getStoredLocalAiMode(),
+				browserSupportsWebGpu: isBrowserWebGpuAvailable(),
 			});
 
 			if (missing.length > 0) {

@@ -8,7 +8,9 @@ if (projectToken && host) {
 		api_host: host,
 		defaults: '2026-01-30',
 		capture_exceptions: true,
-		debug: process.env.NODE_ENV === 'development',
+		// Mantén la telemetría habilitada, pero no imprimas cada evento/replay
+		// en la consola local durante el desarrollo.
+		debug: false,
 	});
 } else if (process.env.NODE_ENV === 'development') {
 	const missingVariable = projectToken

@@ -16,7 +16,10 @@ import { useMessages } from '@/context/MessagesContext';
 import { useVoiceErrorReporter } from '@/hooks/useVoiceErrorReporter';
 import { getAiErrorCode, getAiErrorMessage } from '@/lib/ai-errors';
 import { getStoredAiProvider } from '@/lib/ai-provider';
-import { resolveLocalAiSettings } from '@/lib/local-ai-config';
+import { getStoredLocalAiMode, resolveLocalAiSettings } from '@/lib/local-ai-config';
+import { buildLocalBrowserPrompt } from '@/lib/localAiPrompt';
+import { streamLocalBrowserAi } from '@/lib/localBrowserAi';
+import { getStoredLocalBrowserModel } from '@/lib/localBrowserModels';
 import { trackAiResponseSucceeded } from '@/lib/posthog-activation';
 import { speakTextStream } from '@/lib/speechPipeline';
 import { getStoredTtsProvider } from '@/lib/tts-provider';
@@ -63,6 +66,7 @@ export function useLocalAiRelay(): void {
 
 	const provider = getStoredAiProvider() ?? settings?.ai_provider ?? 'gemini';
 	const isLocal = provider === 'local';
+	const localAiMode = getStoredLocalAiMode();
 
 	// La config se lee desde un ref: el listener vive fuera del ciclo de render
 	// y se quedaría con el valor del render que lo creó.
@@ -90,6 +94,25 @@ export function useLocalAiRelay(): void {
 			reconnectRef.current = setTimeout(() => void open(), delay);
 		};
 
+		const streamLocalModel = (
+			message: string,
+			systemPrompt: string,
+			kind: 'voice' | 'chat' | 'reaction' | 'speech' | 'structured' | 'moderation' = 'chat',
+		) =>
+			localAiMode === 'webgpu'
+				? streamLocalBrowserAi(
+						buildLocalBrowserPrompt(systemPrompt, kind),
+						message,
+						undefined,
+						undefined,
+						getStoredLocalBrowserModel(),
+					)
+				: streamLocalCompletion(configRef.current, {
+						message,
+						systemPrompt,
+						observability: createLocalAiObservabilityContext(),
+					});
+
 		/**
 		 * Tarea completa: el navegador llama a su modelo y encadena la voz sin
 		 * devolver el texto al backend para hablar. Es el mismo recorrido que el
@@ -101,9 +124,9 @@ export function useLocalAiRelay(): void {
 			if (!task) return;
 			if (isDuplicateAiTask(task.id, seenTaskIds.current)) return;
 
-			const { baseUrl, model } = configRef.current;
+			const { baseUrl } = configRef.current;
 			const ajustes = settingsRef.current;
-			if (!baseUrl) return;
+			if (localAiMode === 'api' && !baseUrl) return;
 
 			const vtuberName = ajustes?.persona_profile?.name?.trim() || 'Sandy';
 			const conVoz = ajustes?.feature_flags?.voice_replies !== false;
@@ -119,14 +142,10 @@ export function useLocalAiRelay(): void {
 			let llmLatencyMs: number | undefined;
 			let ttsGenerationMs = 0;
 
-			const deltas = streamLocalCompletion(
-				{ baseUrl, model },
-				{
-					message: task.message,
-					systemPrompt: task.systemInstruction,
-					observability: createLocalAiObservabilityContext(),
-				},
-			);
+			const taskKind = ['chat', 'reaction', 'speech'].includes(task.kind)
+				? (task.kind as 'chat' | 'reaction' | 'speech')
+				: 'chat';
+			const deltas = streamLocalModel(task.message, task.systemInstruction, taskKind);
 
 			try {
 				let texto = '';
@@ -194,8 +213,8 @@ export function useLocalAiRelay(): void {
 			const request = parseRelayRequest(JSON.parse(raw));
 			if (!request) return;
 
-			const { baseUrl, model } = configRef.current;
-			if (!baseUrl) {
+			const { baseUrl } = configRef.current;
+			if (localAiMode === 'api' && !baseUrl) {
 				await sendRelayError(
 					request.requestId,
 					'error.missing-config',
@@ -205,14 +224,9 @@ export function useLocalAiRelay(): void {
 			}
 
 			try {
-				const deltas = streamLocalCompletion(
-					{ baseUrl, model },
-					{
-						message: request.message,
-						systemPrompt: request.systemInstruction,
-						observability: createLocalAiObservabilityContext(),
-					},
-				);
+				const requestKind =
+					request.kind === 'structured' || request.kind === 'moderation' ? request.kind : 'chat';
+				const deltas = streamLocalModel(request.message, request.systemInstruction, requestKind);
 
 				// Respuestas de una sola pieza: la clasificación necesita el JSON entero
 				// y el veredicto de moderación es una decisión, no algo que se lea en
@@ -301,5 +315,14 @@ export function useLocalAiRelay(): void {
 			if (reconnectRef.current) clearTimeout(reconnectRef.current);
 			close();
 		};
-	}, [isLocal, isLoaded, isSignedIn, getToken, addMessage, reportVoiceError, resetVoiceErrors]);
+	}, [
+		isLocal,
+		localAiMode,
+		isLoaded,
+		isSignedIn,
+		getToken,
+		addMessage,
+		reportVoiceError,
+		resetVoiceErrors,
+	]);
 }

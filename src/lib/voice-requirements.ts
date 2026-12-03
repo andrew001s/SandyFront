@@ -1,7 +1,7 @@
 import { isValidLocalAiUrl } from '@/api/localAi';
 import type { SettingsPayload } from '@/api/settings';
 import type { AiProvider } from '@/lib/ai-provider';
-import type { LocalAiSettings } from '@/lib/local-ai-config';
+import type { LocalAiMode, LocalAiSettings } from '@/lib/local-ai-config';
 import type { SttProvider } from '@/lib/stt-provider';
 import { getStoredLocalTtsConfig, getStoredTtsProvider } from '@/lib/tts-provider';
 
@@ -25,6 +25,8 @@ type VoiceRequirementsInput = {
 	 *  navegador y el backend no siempre la devuelve. */
 	aiProvider: AiProvider;
 	localAi: LocalAiSettings;
+	localAiMode?: LocalAiMode;
+	browserSupportsWebGpu?: boolean;
 	sttProvider: SttProvider | string;
 	browserSupportsSpeechRecognition: boolean;
 };
@@ -39,6 +41,8 @@ export function getMissingVoiceRequirements({
 	settings,
 	aiProvider,
 	localAi,
+	localAiMode = 'api',
+	browserSupportsWebGpu = false,
 	sttProvider,
 	browserSupportsSpeechRecognition,
 }: VoiceRequirementsInput): VoiceRequirement[] {
@@ -47,7 +51,9 @@ export function getMissingVoiceRequirements({
 		aiProvider === 'openrouter'
 			? hasValue(settings?.openrouter_api_key) && hasValue(settings?.openrouter_model)
 			: aiProvider === 'local'
-				? isValidLocalAiUrl(localAi.baseUrl)
+				? localAiMode === 'webgpu'
+					? browserSupportsWebGpu
+					: isValidLocalAiUrl(localAi.baseUrl)
 				: hasValue(settings?.gemini_api_key);
 
 	if (!isAiConfigured) {
@@ -58,7 +64,9 @@ export function getMissingVoiceRequirements({
 				aiProvider === 'openrouter'
 					? 'Falta tu API key de OpenRouter o el modelo que quieres usar. Sin eso tu VTuber no puede responder a lo que digas.'
 					: aiProvider === 'local'
-						? 'Falta la URL de tu modelo local, o no es una URL válida. Sin eso tu VTuber no puede responder a lo que digas.'
+						? localAiMode === 'webgpu'
+							? 'Este navegador no tiene WebGPU disponible. Usa un navegador compatible o cambia al endpoint local de Ollama/LM Studio.'
+							: 'Falta la URL de tu modelo local, o no es una URL válida. Sin eso tu VTuber no puede responder a lo que digas.'
 						: 'Falta tu API key de Gemini. Sin eso tu VTuber no puede responder a lo que digas.',
 			href: SETTINGS_AI_TAB_HREF,
 			actionLabel: 'Configurar IA',

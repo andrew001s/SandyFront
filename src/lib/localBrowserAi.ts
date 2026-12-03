@@ -1,0 +1,159 @@
+import { getStoredLocalBrowserModel } from '@/lib/localBrowserModels';
+
+type StreamEvent =
+	| { type: 'delta'; id: number; text: string }
+	| { type: 'done'; id: number }
+	| { type: 'prepared'; id: number }
+	| { type: 'error'; id: number; message: string }
+	| { type: 'status'; id: number; detail: string };
+
+type StreamQueue = {
+	id: number;
+	values: string[];
+	waiters: Array<() => void>;
+	done: boolean;
+	error: Error | null;
+	onStatus?: (detail: string) => void;
+	finish: () => void;
+};
+
+type Preparation = {
+	onStatus?: (detail: string) => void;
+	resolve: () => void;
+	reject: (error: Error) => void;
+};
+
+let worker: Worker | null = null;
+let nextId = 1;
+const requests = new Map<number, StreamQueue>();
+const preparations = new Map<number, Preparation>();
+let preparationPromise: Promise<void> | null = null;
+let preparationModelId: string | null = null;
+
+function getWorker(): Worker {
+	if (worker) return worker;
+	worker = new Worker(new URL('../workers/localBrowserAi.worker.ts', import.meta.url), {
+		type: 'module',
+	});
+	worker.onmessage = (event: MessageEvent<StreamEvent>) => {
+		const data = event.data;
+		const request = requests.get(data.id);
+		if (!request) {
+			const preparation = preparations.get(data.id);
+			if (!preparation) return;
+			if (data.type === 'status') preparation.onStatus?.(data.detail);
+			if (data.type === 'prepared') {
+				preparations.delete(data.id);
+				preparation.resolve();
+			}
+			if (data.type === 'error') {
+				preparations.delete(data.id);
+				preparation.reject(new Error(data.message));
+			}
+			return;
+		}
+		if (data.type === 'delta') request.values.push(data.text);
+		if (data.type === 'status') request.onStatus?.(data.detail);
+		if (data.type === 'error') request.error = new Error(data.message);
+		if (data.type === 'done' || data.type === 'error') request.finish();
+		for (const wake of request.waiters.splice(0)) wake();
+	};
+	worker.onerror = (event) => {
+		for (const request of requests.values()) {
+			request.error = new Error(event.message || 'Falló el worker de IA local.');
+			request.finish();
+			for (const wake of request.waiters.splice(0)) wake();
+		}
+		for (const preparation of preparations.values()) {
+			preparation.reject(new Error(event.message || 'Falló el worker de IA local.'));
+		}
+		preparations.clear();
+		worker?.terminate();
+		worker = null;
+	};
+	return worker;
+}
+
+/** Descarga y prepara el modelo antes de que llegue la primera intervención. */
+export function prepareLocalBrowserAi(
+	onStatus?: (detail: string) => void,
+	modelId = getStoredLocalBrowserModel(),
+): Promise<void> {
+	if (preparationPromise && preparationModelId === modelId) return preparationPromise;
+	const id = nextId++;
+	const activeWorker = getWorker();
+	preparationModelId = modelId;
+	const promise = new Promise<void>((resolve, reject) => {
+		preparations.set(id, { onStatus, resolve, reject });
+		activeWorker.postMessage({ type: 'prepare', id, modelId });
+	}).catch((error: unknown) => {
+		if (preparationPromise === promise) {
+			preparationPromise = null;
+			preparationModelId = null;
+		}
+		throw error;
+	});
+	preparationPromise = promise;
+	return preparationPromise;
+}
+
+export async function* streamLocalBrowserAi(
+	systemPrompt: string,
+	message: string,
+	signal?: AbortSignal,
+	onStatus?: (detail: string) => void,
+	modelId = getStoredLocalBrowserModel(),
+): AsyncGenerator<string> {
+	if (signal?.aborted) return;
+	const id = nextId++;
+	const activeWorker = getWorker();
+	let resolveFinished: (() => void) | null = null;
+	const finished = new Promise<void>((resolve) => {
+		resolveFinished = resolve;
+	});
+	const request: StreamQueue = {
+		id,
+		values: [],
+		waiters: [],
+		done: false,
+		error: null,
+		onStatus,
+		finish() {
+			if (request.done) return;
+			request.done = true;
+			requests.delete(id);
+			resolveFinished?.();
+		},
+	};
+	requests.set(id, request);
+	const abort = () => {
+		activeWorker.postMessage({ type: 'abort', id });
+		request.error = new DOMException('Generation stopped', 'AbortError');
+		request.finish();
+		for (const wake of request.waiters.splice(0)) wake();
+	};
+	signal?.addEventListener('abort', abort, { once: true });
+	activeWorker.postMessage({
+		type: 'generate',
+		id,
+		modelId,
+		messages: [
+			{ role: 'system', content: systemPrompt },
+			{ role: 'user', content: message },
+		],
+	});
+
+	try {
+		while (true) {
+			while (request.values.length) yield request.values.shift() ?? '';
+			if (request.done) {
+				if (request.error) throw request.error;
+				break;
+			}
+			await Promise.race([finished, new Promise<void>((resolve) => request.waiters.push(resolve))]);
+		}
+	} finally {
+		signal?.removeEventListener('abort', abort);
+		if (!request.done) abort();
+	}
+}

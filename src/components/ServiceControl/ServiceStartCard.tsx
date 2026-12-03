@@ -11,13 +11,18 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@/components/ui/dialog';
+import { useAppSettings } from '@/context/AppSettingsContext';
 import { useStatus } from '@/context/StatusContext';
 import { useServiceStatus } from '@/hooks/useServiceStatus';
 import { getAiErrorCode, getAiErrorMessage } from '@/lib/ai-errors';
+import { getStoredAiProvider } from '@/lib/ai-provider';
+import { getStoredLocalAiMode, isBrowserWebGpuAvailable } from '@/lib/local-ai-config';
+import { prepareLocalBrowserAi } from '@/lib/localBrowserAi';
+import { getStoredLocalBrowserModel } from '@/lib/localBrowserModels';
 import { trackVtuberStart } from '@/lib/posthog-activation';
 import { markServiceStarted, stopServiceRuntime } from '@/lib/serviceRuntime';
 import { cn } from '@/lib/utils';
-import { AlertTriangle, Pause, Play, Power } from 'lucide-react';
+import { AlertTriangle, Download, LoaderCircle, Pause, Play, Power } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import posthog from 'posthog-js';
 import { useRef, useState } from 'react';
@@ -27,7 +32,10 @@ import { ThinkingOrb } from 'thinking-orbs';
 export function ServiceStartCard() {
 	const router = useRouter();
 	const { setStatus } = useStatus();
+	const { settings } = useAppSettings();
 	const [isBusy, setIsBusy] = useState(false);
+	const [isPreparingLocalAi, setIsPreparingLocalAi] = useState(false);
+	const [localAiStartupStatus, setLocalAiStartupStatus] = useState('');
 	const [isStopConfirmOpen, setIsStopConfirmOpen] = useState(false);
 	const startAttemptInFlight = useRef(false);
 	const {
@@ -55,6 +63,32 @@ export function ServiceStartCard() {
 		startAttemptInFlight.current = true;
 		try {
 			setIsBusy(true);
+			const aiProvider = getStoredAiProvider() ?? settings?.ai_provider ?? 'gemini';
+			if (aiProvider === 'local' && getStoredLocalAiMode() === 'webgpu') {
+				if (!isBrowserWebGpuAvailable()) {
+					toast.error(
+						'No se pueden iniciar los servicios: WebGPU no está disponible en este navegador.',
+					);
+					return;
+				}
+
+				setIsPreparingLocalAi(true);
+				setLocalAiStartupStatus('Preparando el modelo local…');
+				try {
+					await prepareLocalBrowserAi(setLocalAiStartupStatus, getStoredLocalBrowserModel());
+					setLocalAiStartupStatus('Modelo local listo.');
+				} catch (error) {
+					const detail = error instanceof Error ? error.message : String(error);
+					setLocalAiStartupStatus(`No se pudo cargar el modelo: ${detail.slice(0, 140)}`);
+					toast.error(
+						'No se iniciaron los servicios: espera a que el modelo local se descargue y cargue.',
+					);
+					return;
+				} finally {
+					setIsPreparingLocalAi(false);
+				}
+			}
+
 			await start(false);
 			posthog.capture('twitch_service_started');
 			markServiceStarted();
@@ -121,16 +155,20 @@ export function ServiceStartCard() {
 			: active
 				? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
 				: 'border-border bg-background text-muted-foreground';
+	const localAiProgressMatch = localAiStartupStatus.match(/Descargando modelo local:\s*(\d+)%/i);
+	const localAiProgress = localAiProgressMatch ? Number(localAiProgressMatch[1]) : null;
 
 	const description = !statusLoaded
 		? 'Consultando el estado del servicio...'
-		: isConfigured === false
-			? 'Conecta al menos una cuenta (Twitch, Kick o YouTube) para iniciar.'
-			: isStatusUnknown
-				? 'No se pudo consultar el estado. Reintentando...'
-				: active
-					? 'La VTuber está activa y procesando eventos del stream.'
-					: 'Inicia la VTuber para que comience a interactuar con tu chat.';
+		: isPreparingLocalAi
+			? 'Los servicios están bloqueados mientras se descarga y carga el modelo local en este dispositivo.'
+			: isConfigured === false
+				? 'Conecta al menos una cuenta (Twitch, Kick o YouTube) para iniciar.'
+				: isStatusUnknown
+					? 'No se pudo consultar el estado. Reintentando...'
+					: active
+						? 'La VTuber está activa y procesando eventos del stream.'
+						: 'Inicia la VTuber para que comience a interactuar con tu chat.';
 
 	if (!statusLoaded) {
 		return <ServiceStartSkeleton />;
@@ -191,6 +229,45 @@ export function ServiceStartCard() {
 						<p className='mt-1 font-sans text-muted-foreground text-xs leading-relaxed'>
 							{description}
 						</p>
+						{isPreparingLocalAi && (
+							<div
+								className='mt-3 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2.5'
+								aria-live='polite'
+							>
+								<div className='flex items-center gap-2'>
+									{localAiProgress === null ? (
+										<LoaderCircle className='size-4 animate-spin text-primary' />
+									) : (
+										<Download className='size-4 text-primary' />
+									)}
+									<p className='font-medium text-foreground text-xs'>
+										{localAiProgress === null
+											? 'Cargando IA local…'
+											: `Descargando modelo local · ${localAiProgress}%`}
+									</p>
+								</div>
+								{localAiProgress !== null && (
+									<div
+										className='mt-2 h-1.5 overflow-hidden rounded-full bg-muted'
+										role='progressbar'
+										aria-label='Descarga del modelo local'
+										aria-valuemin={0}
+										aria-valuemax={100}
+										aria-valuenow={localAiProgress}
+										tabIndex={0}
+									>
+										<div
+											className='h-full rounded-full bg-primary transition-[width] duration-300'
+											style={{ width: `${localAiProgress}%` }}
+										/>
+									</div>
+								)}
+								<p className='mt-1 text-muted-foreground text-xs'>
+									No puedes iniciar la VTuber hasta que termine. Solo se descarga una vez en este
+									navegador.
+								</p>
+							</div>
+						)}
 					</div>
 				</div>
 
@@ -207,7 +284,13 @@ export function ServiceStartCard() {
 						)}
 					>
 						{isBusy ? (
-							<span>{active ? 'Pausando...' : 'Iniciando...'}</span>
+							<span>
+								{active
+									? 'Pausando...'
+									: isPreparingLocalAi
+										? 'Cargando modelo local…'
+										: 'Iniciando...'}
+							</span>
 						) : active ? (
 							<>
 								<Pause size={14} />

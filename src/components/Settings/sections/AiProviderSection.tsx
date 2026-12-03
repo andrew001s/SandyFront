@@ -9,15 +9,36 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { AiProvider } from '@/lib/ai-provider';
-import { Bot, Layers, Terminal } from 'lucide-react';
+import type { LocalAiMode } from '@/lib/local-ai-config';
+import { prepareLocalBrowserAi } from '@/lib/localBrowserAi';
+import {
+	DEFAULT_LOCAL_BROWSER_MODEL_ID,
+	LOCAL_BROWSER_MODELS,
+	getLocalBrowserModel,
+	getStoredLocalBrowserModel,
+	storeLocalBrowserModel,
+} from '@/lib/localBrowserModels';
+import {
+	AlertCircle,
+	Bot,
+	CheckCircle2,
+	Download,
+	Layers,
+	LoaderCircle,
+	Terminal,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 type AiProviderSectionProps = {
 	form: SettingsFormState;
 	geminiState: string;
 	openRouterState: string;
 	localAiState: string;
+	localAiMode: LocalAiMode;
+	browserSupportsWebGpu: boolean;
 	setOpenRouterModalOpen: (open: boolean) => void;
 	updateField: (field: keyof SettingsFormState, value: string) => void;
+	updateLocalAiMode: (value: LocalAiMode) => void;
 	onProviderChange: (value: AiProvider) => void;
 	updateChunkSize: (value: string) => void;
 	updateChatTriggerMode: (value: ChatTriggerMode) => void;
@@ -36,8 +57,11 @@ export function AiProviderSection({
 	geminiState,
 	openRouterState,
 	localAiState,
+	localAiMode,
+	browserSupportsWebGpu,
 	setOpenRouterModalOpen,
 	updateField,
+	updateLocalAiMode,
 	onProviderChange,
 	updateChunkSize,
 	updateChatTriggerMode,
@@ -45,22 +69,161 @@ export function AiProviderSection({
 	updateConversationMemoryEnabled,
 }: AiProviderSectionProps) {
 	const previewCommand = form.chat_command || DEFAULT_CHAT_COMMAND;
-	const isConfigured =
-		geminiState === 'Configurado' ||
-		openRouterState === 'Configurado' ||
-		localAiState === 'Configurado';
+	const [localModelStatus, setLocalModelStatus] = useState('');
+	const [localModelRetry, setLocalModelRetry] = useState(0);
+	const [browserModelId, setBrowserModelId] = useState(DEFAULT_LOCAL_BROWSER_MODEL_ID);
+	const [browserModelPreferenceReady, setBrowserModelPreferenceReady] = useState(false);
+	const localWebGpuSelected = form.ai_provider === 'local' && localAiMode === 'webgpu';
+	const selectedBrowserModel = getLocalBrowserModel(browserModelId);
+	const localModelProgressMatch = localModelStatus.match(/Descargando modelo local:\s*(\d+)%/i);
+	const localModelProgress = localModelProgressMatch ? Number(localModelProgressMatch[1]) : null;
+	const localModelReady = /Modelo local listo/i.test(localModelStatus);
+	const localModelError = /No se pudo preparar el modelo:/i.test(localModelStatus);
+	const localModelFallback = /WebGPU no pudo iniciar/i.test(localModelStatus);
+	const localModelDownloading = /Descargando modelo local/i.test(localModelStatus);
+	const localModelErrorDetail = localModelError
+		? localModelStatus.replace(/^No se pudo preparar el modelo:\s*/i, '')
+		: '';
+	const isConfigured = localWebGpuSelected
+		? localModelReady
+		: form.ai_provider === 'gemini'
+			? geminiState === 'Configurado'
+			: form.ai_provider === 'openrouter'
+				? openRouterState === 'Configurado'
+				: localAiState === 'Configurado';
+	const statusLabel = localWebGpuSelected
+		? localModelReady
+			? 'Listo'
+			: localModelError
+				? 'Revisar'
+				: !browserSupportsWebGpu
+					? 'No compatible'
+					: localModelStatus
+						? 'Descargando'
+						: 'Preparando'
+		: isConfigured
+			? 'Listo'
+			: 'Pendiente';
+	const statusTone = localWebGpuSelected
+		? localModelReady
+			? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+			: localModelError || !browserSupportsWebGpu
+				? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+				: 'border-primary/30 bg-primary/10 text-primary'
+		: isConfigured
+			? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+			: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400';
+
+	useEffect(() => {
+		setBrowserModelId(getStoredLocalBrowserModel());
+		setBrowserModelPreferenceReady(true);
+	}, []);
+
+	useEffect(() => {
+		if (!browserModelPreferenceReady || !localWebGpuSelected || !browserSupportsWebGpu) {
+			setLocalModelStatus('');
+			return;
+		}
+
+		let active = true;
+		setLocalModelStatus('Preparando el modelo local…');
+		void prepareLocalBrowserAi((detail) => {
+			if (active) setLocalModelStatus(detail);
+		}, browserModelId)
+			.then(() => {
+				if (active) setLocalModelStatus('Modelo local listo.');
+			})
+			.catch((error: unknown) => {
+				if (!active) return;
+				const detail = error instanceof Error ? error.message : String(error);
+				setLocalModelStatus(`No se pudo preparar el modelo: ${detail.slice(0, 140)}`);
+			});
+
+		return () => {
+			active = false;
+		};
+	}, [
+		localWebGpuSelected,
+		browserSupportsWebGpu,
+		localModelRetry,
+		browserModelId,
+		browserModelPreferenceReady,
+	]);
+
+	const statusDescription = localModelReady
+		? 'Descarga guardada en este navegador. Sandy ya puede responder sin volver a descargarlo.'
+		: localModelError
+			? `${localModelErrorDetail} Revisa tu conexión e inténtalo de nuevo.`
+			: localModelFallback
+				? 'La aceleración gráfica no inició; estamos probando el procesamiento local compatible.'
+				: 'La primera descarga puede tardar. Espera a que termine; después el modelo quedará guardado en este navegador.';
+	const statusTitle = localModelReady
+		? 'Modelo descargado y listo'
+		: localModelError
+			? 'No se pudo descargar el modelo'
+			: localModelDownloading
+				? `Descargando el modelo de respuesta${localModelProgress === null ? '' : ` · ${localModelProgress}%`}`
+				: localModelFallback
+					? 'Preparando una alternativa compatible'
+					: 'Preparando la descarga inicial';
+	const modelStatusCard = localWebGpuSelected && browserSupportsWebGpu && (
+		<div
+			className={`rounded-xl border p-3 ${localModelError ? 'border-destructive/30 bg-destructive/5' : localModelReady ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-primary/25 bg-primary/5'}`}
+			aria-live='polite'
+		>
+			<div className='flex items-start gap-2.5'>
+				<div className='mt-0.5 shrink-0' aria-hidden='true'>
+					{localModelReady ? (
+						<CheckCircle2 className='size-4 text-emerald-500' />
+					) : localModelError ? (
+						<AlertCircle className='size-4 text-destructive' />
+					) : localModelDownloading ? (
+						<Download className='size-4 text-primary' />
+					) : (
+						<LoaderCircle className='size-4 animate-spin text-primary' />
+					)}
+				</div>
+				<div className='min-w-0 flex-1'>
+					<p className='font-medium text-foreground text-xs'>{statusTitle}</p>
+					<p className='mt-1 text-muted-foreground text-xs leading-relaxed'>{statusDescription}</p>
+					{localModelProgress !== null && !localModelReady && !localModelError && (
+						<div
+							className='mt-2 h-1.5 overflow-hidden rounded-full bg-muted'
+							role='progressbar'
+							aria-label='Descarga del modelo local'
+							aria-valuemin={0}
+							aria-valuemax={100}
+							aria-valuenow={localModelProgress}
+							tabIndex={0}
+						>
+							<div
+								className='h-full rounded-full bg-primary transition-[width] duration-300'
+								style={{ width: `${localModelProgress}%` }}
+							/>
+						</div>
+					)}
+					{localModelError && (
+						<Button
+							type='button'
+							variant='link'
+							onClick={() => setLocalModelRetry((retry) => retry + 1)}
+							className='mt-1 h-auto p-0 font-medium text-xs'
+						>
+							Reintentar descarga
+						</Button>
+					)}
+				</div>
+			</div>
+		</div>
+	);
 
 	return (
 		<SettingsSectionCard
 			icon={<Bot className='size-5' />}
 			title='Proveedor de IA'
-			description='Selecciona el motor que usará tu asistente y guarda la clave correspondiente.'
-			statusLabel={isConfigured ? 'Listo' : 'Pendiente'}
-			statusTone={
-				isConfigured
-					? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-					: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-			}
+			description='Elige un proveedor en la nube o ejecuta un modelo local en tu equipo.'
+			statusLabel={statusLabel}
+			statusTone={statusTone}
 			highlighted
 		>
 			<Tabs
@@ -128,48 +291,116 @@ export function AiProviderSection({
 				</TabsContent>
 
 				<TabsContent value='local'>
-					<div className='grid gap-4 pt-4 lg:grid-cols-2'>
-						<div className='space-y-2 lg:col-span-2'>
-							<Label htmlFor='local_api_url'>URL de la API</Label>
-							<Input
-								id='local_api_url'
-								type='url'
-								placeholder='http://localhost:11434'
-								value={form.local_api_url}
-								onChange={(event) => updateField('local_api_url', event.target.value)}
-							/>
-							<p className='text-muted-foreground text-xs'>
-								Sirve cualquier servidor compatible con la API de OpenAI: Ollama, LM Studio,
-								llama.cpp o vLLM. Pega la raíz y se completa <code>/v1/chat/completions</code>, o
-								escribe la ruta entera si tu servidor la tiene en otro sitio.
-							</p>
-						</div>
-						<div className='space-y-2 lg:col-span-2'>
-							<Label htmlFor='local_model'>Modelo (opcional)</Label>
-							<Input
-								id='local_model'
-								placeholder='llama3.1'
-								value={form.local_model}
-								onChange={(event) => updateField('local_model', event.target.value)}
-							/>
-							<p className='text-muted-foreground text-xs'>
-								Solo hace falta si tu servidor tiene varios modelos cargados. Ollama y vLLM lo
-								exigen; LM Studio suele usar el que esté activo.
-							</p>
-						</div>
-						<div className='rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs lg:col-span-2'>
-							<p className='font-medium text-amber-600 dark:text-amber-400'>
-								El navegador se conecta directo a tu servidor
-							</p>
-							<p className='mt-1 text-muted-foreground'>
-								Por eso este es el único motor que transmite la respuesta token a token y empieza a
-								hablar antes de terminar de pensar. A cambio, tu servidor tiene que aceptar
-								peticiones desde esta web: en Ollama es <code>OLLAMA_ORIGINS</code>, en LM Studio el
-								interruptor de CORS. Si abres Sandy por <code>https://</code>, el navegador
-								bloqueará una URL <code>http://</code> que no sea <code>localhost</code>.
-							</p>
-						</div>
-					</div>
+					<Tabs
+						value={localAiMode}
+						onValueChange={(value) => updateLocalAiMode(value as LocalAiMode)}
+						className='pt-4'
+					>
+						<TabsList className='w-full'>
+							<TabsTrigger value='api' className='flex-1'>
+								Ollama / API local
+							</TabsTrigger>
+							<TabsTrigger value='webgpu' className='flex-1'>
+								GPU en el navegador
+							</TabsTrigger>
+						</TabsList>
+						<TabsContent value='api'>
+							<div className='grid gap-4 pt-4 lg:grid-cols-2'>
+								<div className='space-y-2 lg:col-span-2'>
+									<Label htmlFor='local_api_url'>URL de la API</Label>
+									<Input
+										id='local_api_url'
+										type='url'
+										placeholder='http://localhost:11434'
+										value={form.local_api_url}
+										onChange={(event) => updateField('local_api_url', event.target.value)}
+									/>
+									<p className='text-muted-foreground text-xs'>
+										Sirve cualquier servidor compatible con la API de OpenAI: Ollama, LM Studio,
+										llama.cpp o vLLM. Pega la raíz y se completa <code>/v1/chat/completions</code>,
+										o escribe la ruta entera si tu servidor la tiene en otro sitio.
+									</p>
+								</div>
+								<div className='space-y-2 lg:col-span-2'>
+									<Label htmlFor='local_model'>Modelo (opcional)</Label>
+									<Input
+										id='local_model'
+										placeholder='Identificador del modelo cargado'
+										value={form.local_model}
+										onChange={(event) => updateField('local_model', event.target.value)}
+									/>
+									<p className='text-muted-foreground text-xs'>
+										Es el identificador del modelo cargado. Ollama y vLLM lo requieren; LM Studio
+										suele usar el modelo activo.
+									</p>
+								</div>
+								<div className='rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs lg:col-span-2'>
+									<p className='font-medium text-amber-600 dark:text-amber-400'>
+										El navegador se conecta directo a tu servidor
+									</p>
+									<p className='mt-1 text-muted-foreground'>
+										Por eso este es el único motor que transmite la respuesta token a token y
+										empieza a hablar antes de terminar de pensar. A cambio, tu servidor tiene que
+										aceptar peticiones desde esta web: en Ollama es <code>OLLAMA_ORIGINS</code>, en
+										LM Studio el interruptor de CORS. Si abres Sandy por <code>https://</code>, el
+										navegador bloqueará una URL <code>http://</code> que no sea{' '}
+										<code>localhost</code>.
+									</p>
+								</div>
+							</div>
+						</TabsContent>
+						<TabsContent value='webgpu'>
+							<div className='space-y-3 pt-4'>
+								<div className='rounded-xl border border-violet-500/30 bg-violet-500/5 p-3 text-sm'>
+									<p className='font-medium text-violet-700 dark:text-violet-300'>
+										Modelo local en tu equipo
+									</p>
+									<p className='mt-1 text-muted-foreground'>
+										La inferencia ocurre en este navegador. Selecciona calidad y tamaño; la primera
+										descarga puede tardar. La voz no se manda al servidor; el perfil de personalidad
+										se carga desde SandyCore.
+									</p>
+								</div>
+								<div className='space-y-2'>
+									<Label htmlFor='local_browser_model'>Modelo para descargar</Label>
+									<select
+										id='local_browser_model'
+										value={browserModelId}
+										onChange={(event) => {
+											storeLocalBrowserModel(event.target.value);
+											setBrowserModelId(event.target.value);
+											setLocalModelStatus('');
+										}}
+										className='flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
+									>
+										{LOCAL_BROWSER_MODELS.map((model) => (
+											<option key={model.id} value={model.id}>
+												{model.name} · {model.download}
+											</option>
+										))}
+									</select>
+									<p className='text-muted-foreground text-xs'>
+										{selectedBrowserModel.description} El modelo se guarda en este navegador.
+										{browserModelId.includes('gemma') &&
+											' Gemma tiene condiciones de uso de Google.'}
+									</p>
+								</div>
+								{browserSupportsWebGpu ? (
+									<div className='space-y-2'>
+										<p className='text-emerald-600 text-xs dark:text-emerald-400'>
+											WebGPU disponible en este navegador.
+										</p>
+										{modelStatusCard}
+									</div>
+								) : (
+									<p className='text-amber-600 text-xs dark:text-amber-400'>
+										WebGPU no está disponible. Usa Chrome o Edge reciente en un navegador seguro o
+										selecciona Ollama / API local.
+									</p>
+								)}
+							</div>
+						</TabsContent>
+					</Tabs>
 				</TabsContent>
 			</Tabs>
 

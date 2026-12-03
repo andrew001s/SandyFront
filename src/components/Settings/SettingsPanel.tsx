@@ -44,6 +44,8 @@ export function SettingsPanel({ defaultTab }: { defaultTab?: string } = {}) {
 		sandyConfig,
 		geminiState,
 		localAiState,
+		localAiMode,
+		browserSupportsWebGpu,
 		openRouterState,
 		speechState,
 		fishState,
@@ -62,6 +64,7 @@ export function SettingsPanel({ defaultTab }: { defaultTab?: string } = {}) {
 		setIsAzureLanguageOpen,
 		updateField,
 		updateConversationMemoryEnabled,
+		updateLocalAiMode,
 		updateSttProvider,
 		updateTtsProvider,
 		updateChunkSize,
@@ -182,9 +185,12 @@ export function SettingsPanel({ defaultTab }: { defaultTab?: string } = {}) {
 								form={form}
 								geminiState={geminiState}
 								localAiState={localAiState}
+								localAiMode={localAiMode}
+								browserSupportsWebGpu={browserSupportsWebGpu}
 								openRouterState={openRouterState}
 								setOpenRouterModalOpen={setIsOpenRouterModalOpen}
 								updateField={updateField}
+								updateLocalAiMode={updateLocalAiMode}
 								onProviderChange={handleProviderChange}
 								updateChunkSize={updateChunkSize}
 								updateChatTriggerMode={updateChatTriggerMode}

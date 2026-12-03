@@ -18,7 +18,14 @@ import { useAppSettings } from '@/context/AppSettingsContext';
 import { type AiProvider, getStoredAiProvider, storeAiProvider } from '@/lib/ai-provider';
 import { toBannedContentPayload } from '@/lib/banned-content';
 import { DEFAULT_FEATURE_FLAGS } from '@/lib/feature-flags';
-import { resolveLocalAiSettings, storeLocalAiSettings } from '@/lib/local-ai-config';
+import {
+	type LocalAiMode,
+	getStoredLocalAiMode,
+	isBrowserWebGpuAvailable,
+	resolveLocalAiSettings,
+	storeLocalAiMode,
+	storeLocalAiSettings,
+} from '@/lib/local-ai-config';
 import { type SandyCoreConfig, normalizeSandyCoreConfig } from '@/lib/sandycore-config';
 import { getStoredSttProvider, storeSttProvider } from '@/lib/stt-provider';
 import { type TtsProvider, getStoredTtsProvider, storeTtsProvider } from '@/lib/tts-provider';
@@ -44,6 +51,7 @@ export function useSettingsPanel() {
 	const [isAzureLanguageOpen, setIsAzureLanguageOpen] = useState(false);
 	const [isOpenRouterSortOpen, setIsOpenRouterSortOpen] = useState(false);
 	const [browserSupportsNativeSpeech, setBrowserSupportsNativeSpeech] = useState(false);
+	const [localAiMode, setLocalAiMode] = useState<LocalAiMode>('api');
 	const [sandyConfig, setSandyConfig] = useState<SandyCoreConfig>({
 		feature_flags: { ...DEFAULT_FEATURE_FLAGS },
 		banned_content: {},
@@ -56,7 +64,14 @@ export function useSettingsPanel() {
 	}, []);
 
 	const geminiState = form.gemini_api_key ? 'Configurado' : 'Pendiente';
-	const localAiState = isValidLocalAiUrl(form.local_api_url) ? 'Configurado' : 'Pendiente';
+	const localAiState =
+		localAiMode === 'webgpu'
+			? isBrowserWebGpuAvailable()
+				? 'Configurado'
+				: 'No compatible'
+			: isValidLocalAiUrl(form.local_api_url)
+				? 'Configurado'
+				: 'Pendiente';
 	const openRouterState =
 		form.openrouter_api_key && form.openrouter_model ? 'Configurado' : 'Pendiente';
 	const speechState =
@@ -89,6 +104,7 @@ export function useSettingsPanel() {
 		const storedStt = getStoredSttProvider();
 		const storedAi = getStoredAiProvider();
 		const storedLocal = resolveLocalAiSettings(settings);
+		setLocalAiMode(getStoredLocalAiMode());
 		const storedTts = getStoredTtsProvider();
 
 		setForm((current) => ({
@@ -199,6 +215,11 @@ export function useSettingsPanel() {
 
 	const updateConversationMemoryEnabled = useCallback((enabled: boolean) => {
 		setForm((current) => ({ ...current, conversation_memory_enabled: enabled }));
+	}, []);
+
+	const updateLocalAiMode = useCallback((value: LocalAiMode) => {
+		storeLocalAiMode(value);
+		setLocalAiMode(value);
 	}, []);
 
 	const updateSttProvider = useCallback((value: 'azure' | 'browser' | 'local') => {
@@ -372,6 +393,8 @@ export function useSettingsPanel() {
 		sandyConfig,
 		geminiState,
 		localAiState,
+		localAiMode,
+		browserSupportsWebGpu: isBrowserWebGpuAvailable(),
 		openRouterState,
 		speechState,
 		fishState,
@@ -395,6 +418,7 @@ export function useSettingsPanel() {
 		handleSandyConfigChange,
 		updateField,
 		updateConversationMemoryEnabled,
+		updateLocalAiMode,
 		updateSttProvider,
 		updateTtsProvider,
 		updateChunkSize,

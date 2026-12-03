@@ -1,0 +1,191 @@
+/// <reference lib="webworker" />
+
+import { LOCAL_BROWSER_MODELS } from '@/lib/localBrowserModels';
+import { TextStreamer, pipeline } from '@huggingface/transformers';
+
+type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
+type RequestMessage =
+	| { type: 'generate'; id: number; messages: ChatMessage[]; modelId: string }
+	| { type: 'prepare'; id: number; modelId: string }
+	| { type: 'abort'; id: number };
+type LocalGenerator = {
+	(
+		messages: ChatMessage[],
+		options: Record<string, unknown>,
+	): Promise<Array<{ generated_text: ChatMessage[] | string }>>;
+	tokenizer: ConstructorParameters<typeof TextStreamer>[0];
+	constructor: unknown;
+};
+
+let generatorPromise: Promise<LocalGenerator> | null = null;
+let generatorModelId: string | null = null;
+let loadChain: Promise<void> = Promise.resolve();
+const controllers = new Map<number, AbortController>();
+const requestQueue: Array<Extract<RequestMessage, { type: 'generate' }>> = [];
+let processingQueue = false;
+
+const postStatus = (id: number, detail: string) => self.postMessage({ type: 'status', id, detail });
+
+async function createGenerator(id: number, modelId: string): Promise<LocalGenerator> {
+	const model = LOCAL_BROWSER_MODELS.find((candidate) => candidate.id === modelId);
+	if (!model) throw new Error('El modelo de navegador seleccionado no está disponible.');
+	postStatus(id, 'Preparando el modelo local…');
+	const progress = {
+		progress_callback: (info: { status?: string; progress?: number }) => {
+			if (info.status === 'progress') {
+				const percent = Math.round(info.progress ?? 0);
+				postStatus(
+					id,
+					percent > 0 ? `Descargando modelo local: ${percent}%` : 'Descargando modelo local…',
+				);
+			}
+		},
+	};
+	if (typeof navigator !== 'undefined' && 'gpu' in navigator) {
+		try {
+			const instance = await pipeline('text-generation', modelId, {
+				...progress,
+				device: 'webgpu',
+				dtype: model.dtype,
+			});
+			return instance as unknown as LocalGenerator;
+		} catch (error) {
+			if (model.webGpuOnly) {
+				throw new Error('Este modelo requiere una GPU compatible con WebGPU y no pudo iniciarse.', {
+					cause: error,
+				});
+			}
+			postStatus(id, 'WebGPU no pudo iniciar; probando CPU/WASM…');
+		}
+	}
+	if (model.webGpuOnly) {
+		throw new Error(
+			'Este modelo requiere WebGPU. Prueba con Gemma o Qwen si tu navegador no lo admite.',
+		);
+	}
+	const instance = await pipeline('text-generation', modelId, {
+		...progress,
+		device: 'wasm',
+		dtype: model.dtype,
+	});
+	return instance as unknown as LocalGenerator;
+}
+
+async function loadGenerator(id: number, modelId: string): Promise<LocalGenerator> {
+	let resolveLoad: (() => void) | undefined;
+	const previousLoad = loadChain;
+	loadChain = new Promise<void>((resolve) => {
+		resolveLoad = resolve;
+	});
+	await previousLoad;
+	try {
+		if (generatorModelId === modelId && generatorPromise) return await generatorPromise;
+		generatorPromise = null;
+		generatorModelId = modelId;
+		const load = createGenerator(id, modelId);
+		generatorPromise = load;
+		try {
+			return await load;
+		} catch (error) {
+			if (generatorModelId === modelId && generatorPromise === load) {
+				generatorPromise = null;
+				generatorModelId = null;
+			}
+			throw error;
+		}
+	} finally {
+		resolveLoad?.();
+	}
+}
+
+async function processQueue(): Promise<void> {
+	if (processingQueue) return;
+	processingQueue = true;
+	try {
+		while (requestQueue.length > 0) {
+			const request = requestQueue.shift();
+			if (!request) continue;
+			const controller = controllers.get(request.id);
+			if (!controller) continue;
+			if (controller.signal.aborted) {
+				self.postMessage({ type: 'done', id: request.id });
+				controllers.delete(request.id);
+				continue;
+			}
+			try {
+				const generator = await loadGenerator(request.id, request.modelId);
+				if (controller.signal.aborted) throw new DOMException('Generation stopped', 'AbortError');
+				postStatus(request.id, 'Generando respuesta…');
+				let streamedText = '';
+				const streamer = new TextStreamer(generator.tokenizer, {
+					skip_prompt: true,
+					skip_special_tokens: true,
+					callback_function: (text: string) => {
+						if (text && !controller.signal.aborted) {
+							streamedText += text;
+							self.postMessage({ type: 'delta', id: request.id, text });
+						}
+					},
+				});
+				const result = await generator(request.messages, {
+					max_new_tokens: 96,
+					do_sample: false,
+					repetition_penalty: 1.1,
+					streamer,
+					signal: controller.signal,
+				});
+				if (!controller.signal.aborted) {
+					const generatedText = result[0]?.generated_text;
+					const finalText =
+						typeof generatedText === 'string'
+							? generatedText
+							: (generatedText?.at(-1)?.content ?? '');
+					if (!streamedText.trim() && finalText.trim()) {
+						self.postMessage({ type: 'delta', id: request.id, text: finalText });
+						streamedText = finalText;
+					}
+					if (!streamedText.trim()) {
+						throw new Error('El modelo local terminó sin generar texto.');
+					}
+					postStatus(request.id, 'Respuesta local lista.');
+				}
+				self.postMessage({ type: 'done', id: request.id });
+			} catch (error) {
+				self.postMessage({
+					type: controller.signal.aborted ? 'done' : 'error',
+					id: request.id,
+					message: error instanceof Error ? error.message : String(error),
+				});
+			} finally {
+				controllers.delete(request.id);
+			}
+		}
+	} finally {
+		processingQueue = false;
+		if (requestQueue.length > 0) void processQueue();
+	}
+}
+
+self.onmessage = (event: MessageEvent<RequestMessage>) => {
+	const request = event.data;
+	if (request.type === 'abort') {
+		controllers.get(request.id)?.abort();
+		return;
+	}
+	if (request.type === 'prepare') {
+		void loadGenerator(request.id, request.modelId)
+			.then(() => self.postMessage({ type: 'prepared', id: request.id }))
+			.catch((error) =>
+				self.postMessage({
+					type: 'error',
+					id: request.id,
+					message: error instanceof Error ? error.message : String(error),
+				}),
+			);
+		return;
+	}
+	const controller = new AbortController();
+	controllers.set(request.id, controller);
+	requestQueue.push(request);
+	void processQueue();
+};
