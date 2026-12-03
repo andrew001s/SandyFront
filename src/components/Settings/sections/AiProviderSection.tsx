@@ -106,6 +106,7 @@ export function AiProviderSection({
 	const [clearingBrowserModelId, setClearingBrowserModelId] = useState<string | null>(null);
 	const [isClearingAllBrowserModels, setIsClearingAllBrowserModels] = useState(false);
 	const [clearAllModelsDialogOpen, setClearAllModelsDialogOpen] = useState(false);
+	const [modelToClear, setModelToClear] = useState<string | null>(null);
 	const [modelCacheNotice, setModelCacheNotice] = useState('');
 	const [browserStorage, setBrowserStorage] = useState<{ quota: number; usage: number } | null>(
 		null,
@@ -119,6 +120,9 @@ export function AiProviderSection({
 	const modelTestController = useRef<AbortController | null>(null);
 	const localWebGpuSelected = form.ai_provider === 'local' && localAiMode === 'webgpu';
 	const selectedBrowserModel = getLocalBrowserModel(browserModelId);
+	const pendingBrowserModelClear = modelToClear
+		? (LOCAL_BROWSER_MODELS.find((model) => model.id === modelToClear) ?? null)
+		: null;
 	const localModelDownloading = /Descargando modelo local/i.test(localModelStatus);
 	const localModelProgressMatch = localModelStatus.match(/Descargando modelo local:\s*(\d+)%/i);
 	const localModelProgress = localModelProgressMatch ? Number(localModelProgressMatch[1]) : null;
@@ -415,6 +419,12 @@ export function AiProviderSection({
 			setIsClearingAllBrowserModels(false);
 			setClearAllModelsDialogOpen(false);
 		}
+	};
+
+	const confirmRemoveLocalBrowserModel = async () => {
+		if (!modelToClear || isClearingBrowserModel || isTestingModel) return;
+		await removeLocalBrowserModel(modelToClear);
+		setModelToClear(null);
 	};
 	const statusTitle = localModelReady
 		? localModelFallback
@@ -738,7 +748,7 @@ export function AiProviderSection({
 												<Button
 													type='button'
 													variant='outline'
-													onClick={() => void removeLocalBrowserModel()}
+													onClick={() => setModelToClear(browserModelId)}
 													disabled={isClearingBrowserModel || isTestingModel}
 													className='shrink-0'
 												>
@@ -864,7 +874,7 @@ export function AiProviderSection({
 														type='button'
 														variant='ghost'
 														size='sm'
-														onClick={() => void removeLocalBrowserModel(model.id)}
+														onClick={() => setModelToClear(model.id)}
 														disabled={
 															isClearingBrowserModel || isClearingAllBrowserModels || isTestingModel
 														}
@@ -1027,6 +1037,41 @@ export function AiProviderSection({
 						>
 							{isClearingAllBrowserModels && <LoaderCircle className='size-4 animate-spin' />}
 							{isClearingAllBrowserModels ? 'Eliminando…' : 'Eliminar descargas'}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+			<Dialog
+				open={modelToClear !== null}
+				onOpenChange={(open) => {
+					if (!open && !isClearingBrowserModel) setModelToClear(null);
+				}}
+			>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>
+							¿Eliminar la descarga de {pendingBrowserModelClear?.name ?? 'este modelo'}?
+						</DialogTitle>
+						<DialogDescription>
+							Se borrarán aproximadamente{' '}
+							{pendingBrowserModelClear?.download.replace(/^~/, '') ?? 'los archivos'} de la caché
+							de este navegador. Para volver a usar el modelo, tendrás que descargarlo otra vez.
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<DialogClose asChild>
+							<Button type='button' variant='outline' disabled={isClearingBrowserModel}>
+								Cancelar
+							</Button>
+						</DialogClose>
+						<Button
+							type='button'
+							variant='destructive'
+							onClick={() => void confirmRemoveLocalBrowserModel()}
+							disabled={!pendingBrowserModelClear || isClearingBrowserModel || isTestingModel}
+						>
+							{isClearingBrowserModel && <LoaderCircle className='size-4 animate-spin' />}
+							{isClearingBrowserModel ? 'Eliminando…' : 'Eliminar descarga'}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
