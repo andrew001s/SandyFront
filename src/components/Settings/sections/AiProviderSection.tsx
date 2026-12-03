@@ -171,7 +171,8 @@ export function AiProviderSection({
 
 	useEffect(() => {
 		let active = true;
-		if (typeof navigator !== 'undefined' && navigator.storage?.estimate) {
+		const refresh = () => {
+			if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return;
 			void navigator.storage
 				.estimate()
 				.then((estimate) => {
@@ -180,9 +181,17 @@ export function AiProviderSection({
 					}
 				})
 				.catch(() => undefined);
-		}
+		};
+		const refreshWhenVisible = () => {
+			if (document.visibilityState === 'visible') refresh();
+		};
+		refresh();
+		window.addEventListener('focus', refresh);
+		document.addEventListener('visibilitychange', refreshWhenVisible);
 		return () => {
 			active = false;
+			window.removeEventListener('focus', refresh);
+			document.removeEventListener('visibilitychange', refreshWhenVisible);
 		};
 	}, [storageRefresh]);
 
@@ -200,15 +209,18 @@ export function AiProviderSection({
 			if (active) setLocalModelStatus(detail);
 		}, browserModelId)
 			.then(({ device }) => {
-				if (active)
+				if (active) {
 					setLocalModelStatus(
 						device === 'webgpu' ? 'Modelo local listo · WebGPU.' : 'Modelo local listo · CPU/WASM.',
 					);
+					setStorageRefresh((value) => value + 1);
+				}
 			})
 			.catch((error: unknown) => {
 				if (!active) return;
 				const detail = error instanceof Error ? error.message : String(error);
 				setLocalModelStatus(`No se pudo preparar el modelo: ${detail.slice(0, 140)}`);
+				setStorageRefresh((value) => value + 1);
 			});
 
 		return () => {
