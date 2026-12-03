@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
 import { LOCAL_BROWSER_MODELS } from '@/lib/localBrowserModels';
-import { TextStreamer, pipeline } from '@huggingface/transformers';
+import { ModelRegistry, TextStreamer, pipeline } from '@huggingface/transformers';
 
 type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
 type LocalBrowserGenerationMode = 'chat' | 'voice' | 'strict';
@@ -14,6 +14,7 @@ type RequestMessage =
 			generationMode: LocalBrowserGenerationMode;
 	  }
 	| { type: 'prepare'; id: number; modelId: string }
+	| { type: 'clear-cache'; id: number; modelId: string }
 	| { type: 'abort'; id: number };
 type LocalGenerator = {
 	(
@@ -22,6 +23,7 @@ type LocalGenerator = {
 	): Promise<Array<{ generated_text: ChatMessage[] | string }>>;
 	tokenizer: ConstructorParameters<typeof TextStreamer>[0];
 	constructor: unknown;
+	dispose?: () => Promise<void>;
 };
 
 let generatorPromise: Promise<LocalGenerator> | null = null;
@@ -242,6 +244,39 @@ self.onmessage = (event: MessageEvent<RequestMessage>) => {
 					message: error instanceof Error ? error.message : String(error),
 				}),
 			);
+		return;
+	}
+	if (request.type === 'clear-cache') {
+		void (async () => {
+			if (processingQueue || controllers.size || requestQueue.length) {
+				throw new Error('Espera a que termine la respuesta actual antes de borrar el modelo.');
+			}
+			const model = LOCAL_BROWSER_MODELS.find(({ id }) => id === request.modelId);
+			if (!model) throw new Error('El modelo seleccionado ya no está disponible.');
+			if (generatorModelId === request.modelId && generatorPromise) {
+				const generator = await generatorPromise;
+				await generator.dispose?.();
+				generatorPromise = null;
+				generatorModelId = null;
+				warmedModelId = null;
+				runtimeDeviceByModel.delete(request.modelId);
+			}
+			const result = await ModelRegistry.clear_pipeline_cache('text-generation', request.modelId, {
+				dtype: model.dtype,
+			});
+			self.postMessage({
+				type: 'cache-cleared',
+				id: request.id,
+				filesDeleted: result.filesDeleted,
+				filesCached: result.filesCached,
+			});
+		})().catch((error: unknown) => {
+			self.postMessage({
+				type: 'error',
+				id: request.id,
+				message: error instanceof Error ? error.message : String(error),
+			});
+		});
 		return;
 	}
 	const controller = new AbortController();

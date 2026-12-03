@@ -12,7 +12,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { AiProvider } from '@/lib/ai-provider';
 import type { LocalAiMode } from '@/lib/local-ai-config';
 import { buildLocalBrowserPrompt } from '@/lib/localAiPrompt';
-import { prepareLocalBrowserAi, streamLocalBrowserAi } from '@/lib/localBrowserAi';
+import {
+	clearLocalBrowserModelCache,
+	prepareLocalBrowserAi,
+	streamLocalBrowserAi,
+} from '@/lib/localBrowserAi';
 import {
 	DEFAULT_LOCAL_BROWSER_MODEL_ID,
 	LOCAL_BROWSER_MODELS,
@@ -28,6 +32,7 @@ import {
 	Layers,
 	LoaderCircle,
 	Terminal,
+	Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -81,6 +86,8 @@ export function AiProviderSection({
 	const [modelTestResponse, setModelTestResponse] = useState('');
 	const [modelTestError, setModelTestError] = useState('');
 	const [isTestingModel, setIsTestingModel] = useState(false);
+	const [isClearingBrowserModel, setIsClearingBrowserModel] = useState(false);
+	const [modelCacheNotice, setModelCacheNotice] = useState('');
 	const modelTestController = useRef<AbortController | null>(null);
 	const localWebGpuSelected = form.ai_provider === 'local' && localAiMode === 'webgpu';
 	const selectedBrowserModel = getLocalBrowserModel(browserModelId);
@@ -92,6 +99,7 @@ export function AiProviderSection({
 	const localModelDownloading = /Descargando modelo local/i.test(localModelStatus);
 	const localModelOptimizing = /Optimizando el modelo/i.test(localModelStatus);
 	const localModelPreparing = /Preparando el modelo local/i.test(localModelStatus);
+	const localModelRemoved = /Descarga eliminada/i.test(localModelStatus);
 	const localModelErrorDetail = localModelError
 		? localModelStatus.replace(/^No se pudo preparar el modelo:\s*/i, '')
 		: '';
@@ -109,11 +117,13 @@ export function AiProviderSection({
 				? 'Revisar'
 				: !browserSupportsWebGpu
 					? 'No compatible'
-					: localModelDownloading
-						? 'Descargando'
-						: localModelOptimizing
-							? 'Optimizando'
-							: 'Preparando'
+					: localModelRemoved
+						? 'Sin descargar'
+						: localModelDownloading
+							? 'Descargando'
+							: localModelOptimizing
+								? 'Optimizando'
+								: 'Preparando'
 		: isConfigured
 			? 'Listo'
 			: 'Pendiente';
@@ -174,13 +184,15 @@ export function AiProviderSection({
 			: 'Descarga guardada en este navegador y acelerada con WebGPU. Sandy ya puede responder sin volver a descargarlo.'
 		: localModelError
 			? `${localModelErrorDetail} Revisa tu conexión e inténtalo de nuevo.`
-			: localModelOptimizing
-				? 'La descarga terminó. Se está preparando el motor para reducir la espera de la primera respuesta.'
-				: localModelFallback
-					? 'La aceleración gráfica no inició; estamos probando el procesamiento local compatible.'
-					: localModelPreparing
-						? 'Cargando el modelo guardado en este navegador y preparando el motor local.'
-						: 'La primera descarga puede tardar. Espera a que termine; después el modelo quedará guardado en este navegador.';
+			: localModelRemoved
+				? 'El modelo se eliminó del almacenamiento de este navegador y se descargará de nuevo cuando lo vuelvas a usar.'
+				: localModelOptimizing
+					? 'La descarga terminó. Se está preparando el motor para reducir la espera de la primera respuesta.'
+					: localModelFallback
+						? 'La aceleración gráfica no inició; estamos probando el procesamiento local compatible.'
+						: localModelPreparing
+							? 'Cargando el modelo guardado en este navegador y preparando el motor local.'
+							: 'La primera descarga puede tardar. Espera a que termine; después el modelo quedará guardado en este navegador.';
 
 	const runLocalModelPreview = async () => {
 		const message = modelTestPrompt.trim();
@@ -216,21 +228,45 @@ export function AiProviderSection({
 			setIsTestingModel(false);
 		}
 	};
+
+	const removeLocalBrowserModel = async () => {
+		if (isClearingBrowserModel || !localModelReady) return;
+		setIsClearingBrowserModel(true);
+		setModelCacheNotice('');
+		try {
+			const result = await clearLocalBrowserModelCache(browserModelId);
+			setLocalModelStatus('Descarga eliminada.');
+			setModelCacheNotice(
+				result.filesDeleted > 0
+					? `Se eliminaron ${result.filesDeleted} archivos del modelo. Se volverá a descargar cuando lo uses.`
+					: 'No había archivos de este modelo en la caché.',
+			);
+			setModelTestResponse('');
+		} catch (error) {
+			setModelCacheNotice(
+				error instanceof Error ? error.message : 'No se pudo eliminar la descarga del modelo.',
+			);
+		} finally {
+			setIsClearingBrowserModel(false);
+		}
+	};
 	const statusTitle = localModelReady
 		? localModelFallback
 			? 'Modelo listo en CPU/WASM'
 			: 'Modelo listo con WebGPU'
 		: localModelError
 			? 'No se pudo descargar el modelo'
-			: localModelDownloading
-				? `Descargando el modelo de respuesta${localModelProgress === null ? '' : ` · ${localModelProgress}%`}`
-				: localModelOptimizing
-					? 'Optimizando para la primera respuesta'
-					: localModelFallback
-						? 'Preparando una alternativa compatible'
-						: localModelPreparing
-							? 'Cargando el modelo local'
-							: 'Preparando el modelo local';
+			: localModelRemoved
+				? 'Descarga eliminada'
+				: localModelDownloading
+					? `Descargando el modelo de respuesta${localModelProgress === null ? '' : ` · ${localModelProgress}%`}`
+					: localModelOptimizing
+						? 'Optimizando para la primera respuesta'
+						: localModelFallback
+							? 'Preparando una alternativa compatible'
+							: localModelPreparing
+								? 'Cargando el modelo local'
+								: 'Preparando el modelo local';
 	const modelStatusCard = localWebGpuSelected && browserSupportsWebGpu && (
 		<div
 			className={`rounded-xl border p-3 ${localModelError ? 'border-destructive/30 bg-destructive/5' : localModelReady ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-primary/25 bg-primary/5'}`}
@@ -436,6 +472,7 @@ export function AiProviderSection({
 											modelTestController.current?.abort();
 											setBrowserModelId(event.target.value);
 											setLocalModelStatus('');
+											setModelCacheNotice('');
 											setModelTestResponse('');
 											setModelTestError('');
 										}}
@@ -459,6 +496,34 @@ export function AiProviderSection({
 											WebGPU disponible en este navegador.
 										</p>
 										{modelStatusCard}
+										{localModelReady && (
+											<div className='flex flex-col gap-2 rounded-xl border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between'>
+												<div className='space-y-1'>
+													<p className='font-medium text-sm'>Almacenamiento del modelo</p>
+													<p className='text-muted-foreground text-xs'>
+														Elimina esta descarga para liberar espacio. Se volverá a bajar cuando la
+														necesites.
+													</p>
+												</div>
+												<Button
+													type='button'
+													variant='outline'
+													onClick={() => void removeLocalBrowserModel()}
+													disabled={isClearingBrowserModel || isTestingModel}
+													className='shrink-0'
+												>
+													{isClearingBrowserModel ? (
+														<LoaderCircle className='size-4 animate-spin' />
+													) : (
+														<Trash2 className='size-4' />
+													)}
+													{isClearingBrowserModel ? 'Eliminando…' : 'Eliminar descarga'}
+												</Button>
+											</div>
+										)}
+										{modelCacheNotice && (
+											<output className='text-muted-foreground text-xs'>{modelCacheNotice}</output>
+										)}
 										{localModelReady && (
 											<div className='space-y-2 rounded-xl border bg-background/60 p-3'>
 												<div className='space-y-1'>

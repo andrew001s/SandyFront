@@ -5,6 +5,7 @@ type StreamEvent =
 	| { type: 'delta'; id: number; text: string }
 	| { type: 'done'; id: number }
 	| { type: 'prepared'; id: number; device: 'webgpu' | 'wasm' }
+	| { type: 'cache-cleared'; id: number; filesDeleted: number; filesCached: number }
 	| { type: 'error'; id: number; message: string }
 	| { type: 'status'; id: number; detail: string };
 
@@ -27,10 +28,16 @@ type Preparation = {
 	reject: (error: Error) => void;
 };
 
+type CacheClear = {
+	resolve: (result: { filesDeleted: number; filesCached: number }) => void;
+	reject: (error: Error) => void;
+};
+
 let worker: Worker | null = null;
 let nextId = 1;
 const requests = new Map<number, StreamQueue>();
 const preparations = new Map<number, Preparation>();
+const cacheClears = new Map<number, CacheClear>();
 let preparationPromise: Promise<LocalBrowserAiRuntime> | null = null;
 let preparationModelId: string | null = null;
 
@@ -43,6 +50,17 @@ function getWorker(): Worker {
 		const data = event.data;
 		const request = requests.get(data.id);
 		if (!request) {
+			const cacheClear = cacheClears.get(data.id);
+			if (cacheClear) {
+				if (data.type === 'cache-cleared') {
+					cacheClears.delete(data.id);
+					cacheClear.resolve({ filesDeleted: data.filesDeleted, filesCached: data.filesCached });
+				} else if (data.type === 'error') {
+					cacheClears.delete(data.id);
+					cacheClear.reject(new Error(data.message));
+				}
+				return;
+			}
 			const preparation = preparations.get(data.id);
 			if (!preparation) return;
 			if (data.type === 'status') preparation.onStatus?.(data.detail);
@@ -72,6 +90,10 @@ function getWorker(): Worker {
 			preparation.reject(new Error(event.message || 'Falló el worker de IA local.'));
 		}
 		preparations.clear();
+		for (const cacheClear of cacheClears.values()) {
+			cacheClear.reject(new Error(event.message || 'Falló el worker de IA local.'));
+		}
+		cacheClears.clear();
 		worker?.terminate();
 		worker = null;
 	};
@@ -99,6 +121,24 @@ export function prepareLocalBrowserAi(
 	});
 	preparationPromise = promise;
 	return preparationPromise;
+}
+
+/** Unloads an idle model and deletes only its Transformers.js browser cache. */
+export function clearLocalBrowserModelCache(
+	modelId: string,
+): Promise<{ filesDeleted: number; filesCached: number }> {
+	const id = nextId++;
+	const activeWorker = getWorker();
+	return new Promise<{ filesDeleted: number; filesCached: number }>((resolve, reject) => {
+		cacheClears.set(id, { resolve, reject });
+		activeWorker.postMessage({ type: 'clear-cache', id, modelId });
+	}).then((result) => {
+		if (preparationModelId === modelId) {
+			preparationPromise = null;
+			preparationModelId = null;
+		}
+		return result;
+	});
 }
 
 export async function* streamLocalBrowserAi(
