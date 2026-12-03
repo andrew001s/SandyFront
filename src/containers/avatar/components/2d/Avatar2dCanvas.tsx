@@ -18,6 +18,7 @@ import {
 	type AutomaticReactionSelection,
 	AutomaticReactionsCard,
 } from '@/containers/avatar/components/AutomaticReactionsCard';
+import { CaptionsOverlayButton } from '@/containers/avatar/components/common/CaptionsOverlayButton';
 import {
 	type StudioActiveTool,
 	StudioDock,
@@ -360,6 +361,7 @@ export function Avatar2dCanvas({
 							{copied ? <Check className='size-3.5' /> : <Copy className='size-3.5' />}
 							<span>Overlay OBS</span>
 						</Button>
+						<CaptionsOverlayButton />
 					</div>
 				</div>
 			)}

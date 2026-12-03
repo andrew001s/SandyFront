@@ -1,9 +1,16 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
-import { DEFAULT_VRM_IDLE_SETTINGS, type VrmIdleSettings } from '@/lib/avatar/vrmIdle';
+import {
+	DEFAULT_VRM_IDLE_SETTINGS,
+	VRM_IDLE_PRESETS,
+	type VrmIdleSettings,
+	deleteVrmIdlePreset,
+	getSavedVrmIdlePresets,
+	saveVrmIdlePreset,
+} from '@/lib/avatar/vrmIdle';
 import { vrmManager } from '@/lib/avatar/vrmManager';
-import { RotateCcw, Wind, X } from 'lucide-react';
+import { BookmarkPlus, RotateCcw, Trash2, Wind, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 interface Props {
@@ -12,10 +19,14 @@ interface Props {
 
 export function VrmStudioIdlePanel({ onClose }: Props) {
 	const [settings, setSettings] = useState<VrmIdleSettings>(() => vrmManager.getIdleSettings());
+	const [savedPresets, setSavedPresets] = useState(() => getSavedVrmIdlePresets());
+	const [presetName, setPresetName] = useState('');
+	const [presetSaveError, setPresetSaveError] = useState(false);
 
 	useEffect(() => {
 		return vrmManager.subscribe(() => setSettings(vrmManager.getIdleSettings()));
 	}, []);
+	useEffect(() => setSavedPresets(getSavedVrmIdlePresets()), []);
 
 	const update = (patch: Partial<VrmIdleSettings>) => {
 		const next = { ...settings, ...patch };
@@ -26,6 +37,43 @@ export function VrmStudioIdlePanel({ onClose }: Props) {
 	const reset = () => {
 		setSettings({ ...DEFAULT_VRM_IDLE_SETTINGS });
 		vrmManager.setIdleSettings(DEFAULT_VRM_IDLE_SETTINGS);
+	};
+	const activePreset = VRM_IDLE_PRESETS.find(
+		({ settings: preset }) =>
+			settings.breathAmount === preset.breathAmount &&
+			settings.swayAmount === preset.swayAmount &&
+			settings.speed === preset.speed,
+	);
+	const selectPreset = (preset: (typeof VRM_IDLE_PRESETS)[number]) => {
+		const next = {
+			...preset.settings,
+			enabled: settings.enabled,
+			smoothSeconds: settings.smoothSeconds,
+		};
+		setSettings(next);
+		vrmManager.setIdleSettings(next);
+	};
+	const selectSavedPreset = (preset: (typeof savedPresets)[number]) => {
+		const next = {
+			...settings,
+			...preset.settings,
+		};
+		setSettings(next);
+		vrmManager.setIdleSettings(next);
+	};
+	const saveCurrentPreset = () => {
+		const next = saveVrmIdlePreset(presetName, settings);
+		if (!next) {
+			setPresetSaveError(true);
+			return;
+		}
+		setSavedPresets(next);
+		setPresetName('');
+		setPresetSaveError(false);
+	};
+	const removeSavedPreset = (id: string) => {
+		const next = deleteVrmIdlePreset(id);
+		if (next) setSavedPresets(next);
 	};
 
 	const rangeControl = (
@@ -102,6 +150,101 @@ export function VrmStudioIdlePanel({ onClose }: Props) {
 					type='checkbox'
 				/>
 			</label>
+
+			<div className='space-y-2'>
+				<div className='flex items-center justify-between gap-2'>
+					<p className='font-medium text-xs'>Estilo de movimiento</p>
+					<span className='text-[10px] text-muted-foreground'>
+						{activePreset?.label ?? 'Personalizado'}
+					</span>
+				</div>
+				<fieldset className='grid grid-cols-3 gap-1.5'>
+					<legend className='sr-only'>Presets de movimiento idle</legend>
+					{VRM_IDLE_PRESETS.map((preset) => {
+						const selected = activePreset?.id === preset.id;
+						return (
+							<button
+								aria-pressed={selected}
+								className={`min-h-8 rounded-md border px-2 text-[11px] transition-colors ${selected ? 'border-primary bg-primary/10 text-primary' : 'border-border/70 bg-muted/20 text-muted-foreground hover:bg-muted/60 hover:text-foreground'}`}
+								key={preset.id}
+								onClick={() => selectPreset(preset)}
+								title={preset.description}
+								type='button'
+							>
+								{preset.label}
+							</button>
+						);
+					})}
+				</fieldset>
+			</div>
+
+			<div className='space-y-2'>
+				<p className='font-medium text-xs'>Mis estilos</p>
+				<div className='flex gap-1.5'>
+					<input
+						aria-label='Nombre del estilo idle'
+						className='h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring'
+						maxLength={28}
+						onChange={(event) => {
+							setPresetName(event.target.value);
+							setPresetSaveError(false);
+						}}
+						onKeyDown={(event) => {
+							if (event.key === 'Enter') saveCurrentPreset();
+						}}
+						placeholder='Guardar con un nombre'
+						value={presetName}
+					/>
+					<Button
+						aria-label='Guardar estilo de movimiento'
+						disabled={!presetName.trim()}
+						onClick={saveCurrentPreset}
+						size='icon'
+						title='Guardar estilo actual'
+						variant='outline'
+					>
+						<BookmarkPlus className='size-3.5' />
+					</Button>
+				</div>
+				{presetSaveError && (
+					<p className='text-[10px] text-destructive'>No se pudo guardar en este navegador.</p>
+				)}
+				{savedPresets.length > 0 && (
+					<ul className='space-y-1'>
+						{savedPresets.map((preset) => {
+							const selected =
+								settings.breathAmount === preset.settings.breathAmount &&
+								settings.swayAmount === preset.settings.swayAmount &&
+								settings.speed === preset.settings.speed;
+							return (
+								<li className='flex items-center gap-1.5' key={preset.id}>
+									<button
+										aria-pressed={selected}
+										className={`min-h-8 min-w-0 flex-1 truncate rounded-md border px-2 text-left text-[11px] ${selected ? 'border-primary bg-primary/10 text-primary' : 'border-border/70 bg-muted/20 text-muted-foreground hover:bg-muted/60 hover:text-foreground'}`}
+										onClick={() => selectSavedPreset(preset)}
+										title={`Aplicar estilo ${preset.name}`}
+										type='button'
+									>
+										{preset.name}
+									</button>
+									<Button
+										aria-label={`Eliminar estilo ${preset.name}`}
+										onClick={() => removeSavedPreset(preset.id)}
+										size='icon'
+										title={`Eliminar ${preset.name}`}
+										variant='ghost'
+									>
+										<Trash2 className='size-3.5' />
+									</Button>
+								</li>
+							);
+						})}
+					</ul>
+				)}
+				<p className='text-[10px] text-muted-foreground'>
+					Se guardan en este navegador; guardar con el mismo nombre reemplaza el estilo.
+				</p>
+			</div>
 
 			<div className='space-y-3 rounded-lg border border-border/60 bg-muted/20 p-3'>
 				{rangeControl(

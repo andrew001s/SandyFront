@@ -1,3 +1,5 @@
+import { speechCaptionManager } from '@/lib/speechCaptionManager';
+
 export type LipSyncClock = () => number;
 
 export interface LipSyncHandlerObject {
@@ -12,22 +14,16 @@ export type LipSyncHandler =
 
 export class AudioQueueManager {
 	private static instance: AudioQueueManager;
-	private queue: { blob: Blob; url: string }[] = [];
+	private queue: { blob: Blob; url: string; caption?: string }[] = [];
 	private isPlaying = false;
 	private audioElement: HTMLAudioElement | null = null;
 	private mirrorAudioElement: HTMLAudioElement | null = null;
 	private primarySinkId = '';
 	private mirrorSinkId = '';
-	// Huella del contenido -> instante en que se encoló. `URL.createObjectURL`
-	// devuelve una URL distinta en cada llamada, incluso para el mismo blob, así
-	// que deduplicar por URL no filtraba nada: el mismo audio podía sonar dos
-	// veces. La ventana evita descartar una frase legítimamente repetida más
-	// tarde en la conversación.
-	private recentAudio = new Map<string, number>();
-	private static readonly DEDUPE_WINDOW_MS = 30_000;
 	private callbacks: Set<(isPlaying: boolean) => void> = new Set();
 	private speechSessions = 0;
 	private speechStateCallbacks = new Set<(active: boolean) => void>();
+	private playbackErrorCallbacks = new Set<(error: unknown) => void>();
 	/** Manejador de Lip Sync con soporte de preparación sin retraso y reloj de alta resolución. */
 	private lipSyncHandler: LipSyncHandler | null = null;
 
@@ -84,6 +80,7 @@ export class AudioQueueManager {
 					this.lipSyncHandler.stop();
 				}
 				this.isPlaying = false;
+				if (this.queue.length === 0) speechCaptionManager.clear();
 				this.notifyStateChange();
 				void this.playNext();
 			};
@@ -157,6 +154,32 @@ export class AudioQueueManager {
 		return this.mirrorSinkId;
 	}
 
+	resumePlayback(): void {
+		const nextAudio = this.queue[0];
+		const element = this.audioElement;
+		if (!nextAudio || !element || this.isPlaying || element.src !== nextAudio.url) return;
+
+		// Call play synchronously inside the user gesture; waiting for async
+		// decoding/preparation first would lose the browser's autoplay permission.
+		this.isPlaying = true;
+		void element
+			.play()
+			.then(() => {
+				if (this.queue[0] === nextAudio) this.queue.shift();
+				if (this.mirrorAudioElement && this.mirrorSinkId) {
+					this.mirrorAudioElement.src = nextAudio.url;
+					this.mirrorAudioElement.currentTime = 0;
+					void this.mirrorAudioElement.play().catch(() => undefined);
+				}
+				this.notifyStateChange();
+			})
+			.catch((error: unknown) => {
+				this.isPlaying = false;
+				for (const callback of this.playbackErrorCallbacks) callback(error);
+				this.notifyStateChange();
+			});
+	}
+
 	setLipSyncHandler(handler: LipSyncHandler | null) {
 		this.lipSyncHandler = handler;
 	}
@@ -181,6 +204,11 @@ export class AudioQueueManager {
 		return () => this.speechStateCallbacks.delete(callback);
 	}
 
+	subscribePlaybackError(callback: (error: unknown) => void): () => void {
+		this.playbackErrorCallbacks.add(callback);
+		return () => this.playbackErrorCallbacks.delete(callback);
+	}
+
 	subscribe(callback: (isPlaying: boolean) => void) {
 		this.callbacks.add(callback);
 		return () => {
@@ -202,45 +230,9 @@ export class AudioQueueManager {
 		}
 	}
 
-	/** Identifica el audio por su contenido, no por su URL. */
-	private async fingerprint(blob: Blob): Promise<string> {
-		try {
-			const buffer = await blob.arrayBuffer();
-			const digest = await crypto.subtle.digest('SHA-256', buffer);
-			return Array.from(new Uint8Array(digest))
-				.map((byte) => byte.toString(16).padStart(2, '0'))
-				.join('');
-		} catch {
-			// Sin contexto seguro no hay crypto.subtle: tamaño y tipo son una
-			// aproximación pobre, pero mejor que no filtrar nada.
-			return `${blob.size}:${blob.type}`;
-		}
-	}
-
-	private isDuplicate(key: string): boolean {
-		const now = Date.now();
-		for (const [previous, at] of this.recentAudio) {
-			if (now - at > AudioQueueManager.DEDUPE_WINDOW_MS) {
-				this.recentAudio.delete(previous);
-			}
-		}
-		if (this.recentAudio.has(key)) {
-			return true;
-		}
-		this.recentAudio.set(key, now);
-		return false;
-	}
-
-	async addToQueue(audioBlob: Blob) {
-		const key = await this.fingerprint(audioBlob);
-		if (this.isDuplicate(key)) {
-			return;
-		}
-
-		// La URL se crea después del filtro: crearla antes dejaba un objeto
-		// colgado por cada duplicado descartado.
+	async addToQueue(audioBlob: Blob, caption?: string) {
 		const audioUrl = URL.createObjectURL(audioBlob);
-		this.queue.push({ blob: audioBlob, url: audioUrl });
+		this.queue.push({ blob: audioBlob, url: audioUrl, caption });
 		if (!this.isPlaying) {
 			await this.playNext();
 		}
@@ -252,6 +244,7 @@ export class AudioQueueManager {
 			this.notifyStateChange();
 			const nextAudio = this.queue.shift();
 			if (nextAudio) {
+				speechCaptionManager.publish(nextAudio.caption ?? '');
 				this.audioElement.src = nextAudio.url;
 
 				// 1. Predecodificar / precalcular frames de lip-sync ANTES de iniciar reproducción
@@ -307,7 +300,14 @@ export class AudioQueueManager {
 					}
 				} catch (error) {
 					console.error('Error reproduciendo audio:', error);
+					for (const callback of this.playbackErrorCallbacks) callback(error);
 					this.isPlaying = false;
+					if (error instanceof Error && error.name === 'NotAllowedError') {
+						this.queue.unshift(nextAudio);
+						this.notifyStateChange();
+						return;
+					}
+					if (this.queue.length === 0) speechCaptionManager.clear();
 					URL.revokeObjectURL(nextAudio.url);
 					this.notifyStateChange();
 					await this.playNext();
@@ -321,7 +321,6 @@ export class AudioQueueManager {
 			URL.revokeObjectURL(audio.url);
 		}
 		this.queue = [];
-		this.recentAudio.clear();
 		if (
 			this.lipSyncHandler &&
 			typeof this.lipSyncHandler === 'object' &&
@@ -343,6 +342,7 @@ export class AudioQueueManager {
 			this.audioElement.src = '';
 		}
 		this.isPlaying = false;
+		speechCaptionManager.clear();
 		this.notifyStateChange();
 	}
 }

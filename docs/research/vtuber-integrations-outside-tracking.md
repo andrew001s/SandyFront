@@ -49,3 +49,8 @@ Este documento recoge ideas de los repositorios compartidos para otras áreas de
 3. Crear eventos y conectores sociales con permisos independientes.
 4. Añadir conversación IA con selección de proveedor, moderación y memoria opcional.
 5. Expandir voz, plugins y salida OBS por etapas, con pruebas de rendimiento y privacidad.
+
+## Avances en Sandy Studio
+
+- El panel VRM incluye estilos rápidos de idle (natural, sutil y expresivo) y permite guardar estilos propios en el navegador.
+- Se añadió una fuente independiente de subtítulos para OBS. Recibe cada frase al comenzar su audio y usa la URL privada revocable del overlay; no depende de que el modelo del avatar esté visible.

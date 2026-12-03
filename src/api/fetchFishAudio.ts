@@ -124,5 +124,18 @@ export async function getVoiceSandy(
 		throw new AiResponseError({ code: 'error.unknown', provider: VOICE_PROVIDER });
 	}
 
-	return response.data as Blob;
+	const audio = response.data as Blob;
+	if (!(audio instanceof Blob) || audio.size === 0) {
+		throw new AiResponseError({ code: 'error.empty-response', provider: VOICE_PROVIDER });
+	}
+	if (audio.type.includes('json') || audio.type.startsWith('text/')) {
+		throw new AiResponseError({
+			code: 'error.provider-unavailable',
+			provider: VOICE_PROVIDER,
+			message:
+				'Fish Audio devolvió una respuesta de texto en vez del audio. Revisa el modelo de voz.',
+		});
+	}
+
+	return audio;
 }

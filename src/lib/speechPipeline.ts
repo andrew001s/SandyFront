@@ -165,7 +165,7 @@ export async function speakTextStream(
 			if (signal?.aborted) return;
 			const blob = await synthesis;
 			if (blob && blob.size > 0 && !signal?.aborted) {
-				await queue.addToQueue(blob);
+				await queue.addToQueue(blob, cleanSegmentForSpeech(segment));
 			}
 		});
 	};

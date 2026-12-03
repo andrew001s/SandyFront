@@ -10,6 +10,7 @@ import {
 	type AutomaticReactionSelection,
 	AutomaticReactionsCard,
 } from '@/containers/avatar/components/AutomaticReactionsCard';
+import { CaptionsOverlayButton } from '@/containers/avatar/components/common/CaptionsOverlayButton';
 import {
 	type StudioActiveTool,
 	StudioDock,
@@ -446,6 +447,7 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 						{copied ? <Check className='size-3.5' /> : <Copy className='size-3.5' />}
 						<span>Overlay OBS</span>
 					</Button>
+					<CaptionsOverlayButton />
 				</div>
 			)}
 			{/* Escenario 3D Interactivo con Dock y Paneles Flotantes (VTube Studio / VNyan Style) */}
