@@ -34,6 +34,8 @@ export type AiStreamRequest = {
 	source?: 'microphone' | 'chat';
 	onReaction?: (decision: AvatarReactionDecision) => void;
 	onLocalStatus?: (detail: string) => void;
+	onContextFetched?: (durationMs: number) => void;
+	onFirstToken?: (durationMs: number) => void;
 };
 
 /**
@@ -47,12 +49,25 @@ export type AiStreamRequest = {
  * y la ejecución de la orden por otro.
  */
 export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerator<string> {
+	const requestStartedAt = performance.now();
+	let firstTokenReported = false;
+	const trackFirstToken = async function* (stream: AsyncIterable<string>) {
+		for await (const delta of stream) {
+			if (!firstTokenReported) {
+				firstTokenReported = true;
+				request.onFirstToken?.(performance.now() - requestStartedAt);
+			}
+			yield delta;
+		}
+	};
 	if (request.provider === 'local') {
 		if (getStoredLocalAiMode() === 'webgpu') {
 			request.onLocalStatus?.('Obteniendo contexto de Sandy…');
 			let context: Awaited<ReturnType<typeof fetchLocalAiContext>>;
+			const contextStartedAt = performance.now();
 			try {
 				context = await fetchLocalAiContext(request.signal);
+				request.onContextFetched?.(performance.now() - contextStartedAt);
 			} catch (error) {
 				if (request.signal?.aborted) throw error;
 				throw new Error(
@@ -106,14 +121,16 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 				}
 			}
 
-			yield* streamLocalBrowserAi(
-				buildLocalBrowserPrompt(systemPrompt, request.source === 'microphone' ? 'voice' : 'chat'),
-				message,
-				request.signal,
-				request.onLocalStatus,
-				modelId,
-				request.source === 'microphone' ? 'voice' : 'chat',
-				context.stop,
+			yield* trackFirstToken(
+				streamLocalBrowserAi(
+					buildLocalBrowserPrompt(systemPrompt, request.source === 'microphone' ? 'voice' : 'chat'),
+					message,
+					request.signal,
+					request.onLocalStatus,
+					modelId,
+					request.source === 'microphone' ? 'voice' : 'chat',
+					context.stop,
+				),
 			);
 			return;
 		}
@@ -125,8 +142,10 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 		// Si el backend no responde, se sigue adelante sin personaje antes que
 		// dejar al usuario sin respuesta.
 		let contexto = null;
+		const contextStartedAt = performance.now();
 		try {
 			contexto = await fetchLocalAiContext(request.signal);
+			request.onContextFetched?.(performance.now() - contextStartedAt);
 		} catch (error) {
 			console.error('No se pudo cargar la personalidad para el modelo local:', error);
 		}
@@ -161,14 +180,18 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 			systemPrompt = contexto?.prompts.statistics || systemPrompt;
 		}
 
-		yield* streamLocalCompletion(request.local, {
-			message: entrada,
-			systemPrompt,
-			signal: request.signal,
-			observability,
-		});
+		yield* trackFirstToken(
+			streamLocalCompletion(request.local, {
+				message: entrada,
+				systemPrompt,
+				signal: request.signal,
+				observability,
+			}),
+		);
 		return;
 	}
 
-	yield* streamResponseGemini(request.message, request.signal, request.onReaction, request.source);
+	yield* trackFirstToken(
+		streamResponseGemini(request.message, request.signal, request.onReaction, request.source),
+	);
 }

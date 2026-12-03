@@ -14,7 +14,7 @@ export type LipSyncHandler =
 
 export class AudioQueueManager {
 	private static instance: AudioQueueManager;
-	private queue: { blob: Blob; url: string; caption?: string }[] = [];
+	private queue: { blob: Blob; url: string; caption?: string; onStarted?: () => void }[] = [];
 	private isPlaying = false;
 	private playbackGeneration = 0;
 	private audioElement: HTMLAudioElement | null = null;
@@ -235,10 +235,15 @@ export class AudioQueueManager {
 		}
 	}
 
-	async addToQueue(audioBlob: Blob, caption?: string, sessionSignal?: AbortSignal) {
+	async addToQueue(
+		audioBlob: Blob,
+		caption?: string,
+		sessionSignal?: AbortSignal,
+		onStarted?: () => void,
+	) {
 		if (sessionSignal?.aborted) return;
 		const audioUrl = URL.createObjectURL(audioBlob);
-		this.queue.push({ blob: audioBlob, url: audioUrl, caption });
+		this.queue.push({ blob: audioBlob, url: audioUrl, caption, onStarted });
 		if (!this.isPlaying) {
 			await this.playNext();
 		}
@@ -279,6 +284,7 @@ export class AudioQueueManager {
 				};
 
 				this.audioElement.onplay = () => {
+					nextAudio.onStarted?.();
 					lastMediaTime = this.audioElement?.currentTime ?? 0;
 					lastSyncTime = performance.now();
 					const handler = this.lipSyncHandler;

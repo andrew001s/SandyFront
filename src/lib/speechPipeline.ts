@@ -26,6 +26,10 @@ export type SpeechPipelineOptions = {
 	onTextComplete?: (text: string, durationMs: number) => void;
 	/** Informa el tiempo acumulado de cada solicitud de síntesis, incluso si falla. */
 	onSynthesisDuration?: (durationMs: number) => void;
+	/** Tiempo de reloj desde la primera síntesis hasta que terminan todos los segmentos. */
+	onSynthesisComplete?: (durationMs: number) => void;
+	/** Se llama al iniciar la primera reproducción de audio de esta respuesta. */
+	onFirstAudioStarted?: () => void;
 	signal?: AbortSignal;
 	/** Peticiones de TTS simultáneas. Más alto no acelera y arriesga rate limit. */
 	concurrency?: number;
@@ -101,6 +105,8 @@ export async function speakTextStream(
 		onSegmentError,
 		onTextComplete,
 		onSynthesisDuration,
+		onSynthesisComplete,
+		onFirstAudioStarted,
 		signal,
 		concurrency = 2,
 	} = options;
@@ -123,6 +129,8 @@ export async function speakTextStream(
 
 	let fullText = '';
 	let chain: Promise<void> = Promise.resolve();
+	let firstAudioReported = false;
+	let firstSynthesisStartedAt: number | undefined;
 
 	const synthesizeAudio = async (text: string): Promise<Blob | null> => {
 		const cleaned = cleanSegmentForSpeech(text);
@@ -131,6 +139,7 @@ export async function speakTextStream(
 		}
 
 		const startedAt = performance.now();
+		firstSynthesisStartedAt ??= startedAt;
 		try {
 			switch (effectiveProvider) {
 				case 'edge_tts':
@@ -170,7 +179,11 @@ export async function speakTextStream(
 			if (pipelineSignal.aborted) return;
 			const blob = await synthesis;
 			if (blob && blob.size > 0 && !pipelineSignal.aborted) {
-				await queue.addToQueue(blob, cleanSegmentForSpeech(segment), sessionSignal);
+				await queue.addToQueue(blob, cleanSegmentForSpeech(segment), sessionSignal, () => {
+					if (firstAudioReported) return;
+					firstAudioReported = true;
+					onFirstAudioStarted?.();
+				});
 			}
 		});
 	};
@@ -193,6 +206,9 @@ export async function speakTextStream(
 		onTextComplete?.(cleanFullText, performance.now() - llmStartedAt);
 
 		await chain;
+		if (firstSynthesisStartedAt !== undefined) {
+			onSynthesisComplete?.(performance.now() - firstSynthesisStartedAt);
+		}
 		if (fullText) {
 			speechDeduplicator.record(cleanFullText);
 		}

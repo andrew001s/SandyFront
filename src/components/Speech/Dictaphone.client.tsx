@@ -20,7 +20,7 @@ import {
 } from '@/lib/local-ai-config';
 import { createLocalSpeechDetector } from '@/lib/localSpeechDetector';
 import { LocalSttClient, type LocalSttStatus } from '@/lib/localSttClient';
-import { trackAiResponseSucceeded } from '@/lib/posthog-activation';
+import { trackAiResponseSucceeded, trackAiVoicePhase } from '@/lib/posthog-activation';
 import { speakTextStream } from '@/lib/speechPipeline';
 import { cleanSpeechText } from '@/lib/speechText';
 import { getStoredSttProvider } from '@/lib/stt-provider';
@@ -180,8 +180,12 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 		if (effectiveSttProvider === 'local') {
 			setLocalSttStatus('loading');
 			setLocalSttDetail('Preparando Whisper local…');
+			const prepareStartedAt = performance.now();
 			void ensureLocalSttClient()
 				.prepare()
+				.then(() => {
+					trackAiVoicePhase('whisper_prepare', performance.now() - prepareStartedAt, 'whisper');
+				})
 				.catch((error: unknown) => {
 					if (generation !== vadGenerationRef.current) return;
 					console.error('No se pudo preparar Whisper local:', error);
@@ -282,6 +286,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 				const interactionStartedAt = performance.now();
 				let llmLatencyMs: number | undefined;
 				let ttsGenerationMs = 0;
+				let firstAudioTracked = false;
 				const ttsProvider = getStoredTtsProvider();
 				const stream = streamAiResponse({
 					provider: getStoredAiProvider() ?? settings?.ai_provider ?? 'gemini',
@@ -289,6 +294,12 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 					source: 'microphone',
 					signal: turnController.signal,
 					local: { baseUrl: localAi.baseUrl, model: localAi.model },
+					onContextFetched: (durationMs) =>
+						trackAiVoicePhase('context_fetch', durationMs, effectiveAiProvider),
+					onFirstToken: (durationMs) => {
+						llmLatencyMs = durationMs;
+						trackAiVoicePhase('llm_first_token', durationMs, effectiveAiProvider);
+					},
 					onReaction: ({ reaction, emotion }) => {
 						reactionEmotionTask = sendAvatarPayload({
 							type: 'reaction',
@@ -302,10 +313,14 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 					// Sin voz no hay nada que trocear: se consume el flujo y se vuelca a texto.
 					let text = '';
 					for await (const delta of stream) {
+						if (llmLatencyMs === undefined) {
+							llmLatencyMs = performance.now() - interactionStartedAt;
+							trackAiVoicePhase('llm_first_token', llmLatencyMs, effectiveAiProvider);
+						}
 						text += delta;
 					}
 					text = cleanSpeechText(text);
-					llmLatencyMs = performance.now() - interactionStartedAt;
+					llmLatencyMs ??= performance.now() - interactionStartedAt;
 					trackAiResponseSucceeded(text, effectiveAiProvider, 'text', 'microphone', {
 						llmLatencyMs,
 						totalLatencyMs: llmLatencyMs,
@@ -333,6 +348,17 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 					},
 					onSynthesisDuration: (durationMs) => {
 						ttsGenerationMs += durationMs;
+					},
+					onSynthesisComplete: (durationMs) =>
+						trackAiVoicePhase('tts_generation', durationMs, ttsProvider),
+					onFirstAudioStarted: () => {
+						if (firstAudioTracked) return;
+						firstAudioTracked = true;
+						trackAiVoicePhase(
+							'tts_first_audio',
+							performance.now() - interactionStartedAt,
+							ttsProvider,
+						);
 					},
 					onSegmentError: (segment, error) => reportVoiceError(segment, error, ttsProvider),
 				});
@@ -402,7 +428,13 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 			const generation = localSttGenerationRef.current;
 			const client = ensureLocalSttClient();
 			try {
+				const transcriptionStartedAt = performance.now();
 				const recognized = (await client.transcribe(audio, settings?.language || 'es-ES')).trim();
+				trackAiVoicePhase(
+					'stt_transcription',
+					performance.now() - transcriptionStartedAt,
+					'whisper',
+				);
 				if (!recognized) return;
 				setLocalTranscript(recognized);
 				transcriptRef.current = recognized;
