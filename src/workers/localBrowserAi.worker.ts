@@ -145,6 +145,7 @@ async function processQueue(): Promise<void> {
 			}
 			try {
 				const generator = await loadGenerator(request.id, request.modelId);
+				const model = LOCAL_BROWSER_MODELS.find(({ id }) => id === request.modelId);
 				if (controller.signal.aborted) throw new DOMException('Generation stopped', 'AbortError');
 				postStatus(request.id, 'Generando respuesta…');
 				let streamedText = '';
@@ -159,6 +160,9 @@ async function processQueue(): Promise<void> {
 					},
 				});
 				const result = await generator(request.messages, {
+					...(model?.disableThinking
+						? { tokenizer_encode_kwargs: { enable_thinking: false } }
+						: {}),
 					max_new_tokens:
 						request.generationMode === 'strict'
 							? 112

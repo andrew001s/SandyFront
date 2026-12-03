@@ -5,6 +5,7 @@ export type LocalBrowserModel = {
 	download: string;
 	dtype: 'q4' | 'q4f16';
 	webGpuOnly?: boolean;
+	disableThinking?: boolean;
 };
 
 /** Curated Transformers.js models with published ONNX weights. */
@@ -45,6 +46,15 @@ export const LOCAL_BROWSER_MODELS: LocalBrowserModel[] = [
 			'Alternativa compacta de Qwen; requiere una descarga mayor de lo que su tamaño sugiere.',
 		download: '~900 MB',
 		dtype: 'q4',
+		disableThinking: true,
+	},
+	{
+		id: 'onnx-community/Qwen3-1.7B-ONNX',
+		name: 'Qwen 3 · 1.7B',
+		description: 'Más capacidad para seguir instrucciones; necesita más memoria que Gemma 1B.',
+		download: '~1.5 GB',
+		dtype: 'q4f16',
+		disableThinking: true,
 	},
 	{
 		id: 'onnx-community/Qwen2.5-0.5B-Instruct',
