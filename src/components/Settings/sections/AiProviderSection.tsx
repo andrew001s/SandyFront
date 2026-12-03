@@ -1,3 +1,4 @@
+import { fetchLocalAiContext } from '@/api/localAiContext';
 import { ConversationMemoryControls } from '@/components/Settings/ConversationMemoryControls';
 import { SettingsSectionCard } from '@/components/Settings/SettingsSectionCard';
 import { DEFAULT_CHAT_COMMAND } from '@/components/Settings/settings.constants';
@@ -10,7 +11,8 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { AiProvider } from '@/lib/ai-provider';
 import type { LocalAiMode } from '@/lib/local-ai-config';
-import { prepareLocalBrowserAi } from '@/lib/localBrowserAi';
+import { buildLocalBrowserPrompt } from '@/lib/localAiPrompt';
+import { prepareLocalBrowserAi, streamLocalBrowserAi } from '@/lib/localBrowserAi';
 import {
 	DEFAULT_LOCAL_BROWSER_MODEL_ID,
 	LOCAL_BROWSER_MODELS,
@@ -27,7 +29,7 @@ import {
 	LoaderCircle,
 	Terminal,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type AiProviderSectionProps = {
 	form: SettingsFormState;
@@ -73,6 +75,13 @@ export function AiProviderSection({
 	const [localModelRetry, setLocalModelRetry] = useState(0);
 	const [browserModelId, setBrowserModelId] = useState(DEFAULT_LOCAL_BROWSER_MODEL_ID);
 	const [browserModelPreferenceReady, setBrowserModelPreferenceReady] = useState(false);
+	const [modelTestPrompt, setModelTestPrompt] = useState(
+		'Hola, ¿qué juego me recomiendas para el directo?',
+	);
+	const [modelTestResponse, setModelTestResponse] = useState('');
+	const [modelTestError, setModelTestError] = useState('');
+	const [isTestingModel, setIsTestingModel] = useState(false);
+	const modelTestController = useRef<AbortController | null>(null);
 	const localWebGpuSelected = form.ai_provider === 'local' && localAiMode === 'webgpu';
 	const selectedBrowserModel = getLocalBrowserModel(browserModelId);
 	const localModelProgressMatch = localModelStatus.match(/Descargando modelo local:\s*(\d+)%/i);
@@ -119,6 +128,8 @@ export function AiProviderSection({
 		setBrowserModelPreferenceReady(true);
 	}, []);
 
+	useEffect(() => () => modelTestController.current?.abort(), []);
+
 	useEffect(() => {
 		if (!browserModelPreferenceReady || !localWebGpuSelected || !browserSupportsWebGpu) {
 			setLocalModelStatus('');
@@ -157,6 +168,41 @@ export function AiProviderSection({
 			: localModelFallback
 				? 'La aceleración gráfica no inició; estamos probando el procesamiento local compatible.'
 				: 'La primera descarga puede tardar. Espera a que termine; después el modelo quedará guardado en este navegador.';
+
+	const runLocalModelPreview = async () => {
+		const message = modelTestPrompt.trim();
+		if (!message || isTestingModel || !localModelReady) return;
+
+		const controller = new AbortController();
+		modelTestController.current = controller;
+		setIsTestingModel(true);
+		setModelTestError('');
+		setModelTestResponse('');
+		try {
+			const context = await fetchLocalAiContext(controller.signal);
+			const systemPrompt = buildLocalBrowserPrompt(context.systemPrompt, 'chat');
+			let response = '';
+			for await (const part of streamLocalBrowserAi(
+				systemPrompt,
+				message,
+				controller.signal,
+				undefined,
+				browserModelId,
+			)) {
+				response += part;
+				setModelTestResponse(response);
+			}
+		} catch (error) {
+			if (!controller.signal.aborted) {
+				setModelTestError(
+					error instanceof Error ? error.message : 'No se pudo generar la respuesta de prueba.',
+				);
+			}
+		} finally {
+			if (modelTestController.current === controller) modelTestController.current = null;
+			setIsTestingModel(false);
+		}
+	};
 	const statusTitle = localModelReady
 		? 'Modelo descargado y listo'
 		: localModelError
@@ -368,8 +414,11 @@ export function AiProviderSection({
 										value={browserModelId}
 										onChange={(event) => {
 											storeLocalBrowserModel(event.target.value);
+											modelTestController.current?.abort();
 											setBrowserModelId(event.target.value);
 											setLocalModelStatus('');
+											setModelTestResponse('');
+											setModelTestError('');
 										}}
 										className='flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
 									>
@@ -391,6 +440,47 @@ export function AiProviderSection({
 											WebGPU disponible en este navegador.
 										</p>
 										{modelStatusCard}
+										{localModelReady && (
+											<div className='space-y-2 rounded-xl border bg-background/60 p-3'>
+												<div className='space-y-1'>
+													<Label htmlFor='local_model_test_prompt'>Probar personalidad</Label>
+													<p className='text-muted-foreground text-xs'>
+														Genera texto aquí mismo, sin iniciar servicios ni enviar voz.
+													</p>
+												</div>
+												<div className='flex flex-col gap-2 sm:flex-row'>
+													<Input
+														id='local_model_test_prompt'
+														value={modelTestPrompt}
+														onChange={(event) => setModelTestPrompt(event.target.value)}
+														placeholder='Escribe un mensaje para probar el modelo'
+														maxLength={500}
+													/>
+													<Button
+														type='button'
+														variant='outline'
+														onClick={() => void runLocalModelPreview()}
+														disabled={isTestingModel || !modelTestPrompt.trim()}
+													>
+														{isTestingModel && <LoaderCircle className='size-4 animate-spin' />}
+														{isTestingModel ? 'Probando…' : 'Probar respuesta'}
+													</Button>
+												</div>
+												{modelTestResponse && (
+													<p
+														className='whitespace-pre-wrap rounded-lg bg-muted/60 p-3 text-sm'
+														aria-live='polite'
+													>
+														{modelTestResponse}
+													</p>
+												)}
+												{modelTestError && (
+													<p className='text-destructive text-xs' role='alert'>
+														{modelTestError}
+													</p>
+												)}
+											</div>
+										)}
 									</div>
 								) : (
 									<p className='text-amber-600 text-xs dark:text-amber-400'>
