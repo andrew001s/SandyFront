@@ -145,6 +145,10 @@ export function AiProviderSection({
 		? localModelStatus.replace(/^No se pudo preparar el modelo:\s*/i, '')
 		: '';
 	const localModelMemoryError = /No alcanzó la memoria disponible/i.test(localModelErrorDetail);
+	const localModelSpaceError =
+		/quota(?:\s|_|-)*(?:has\s+been\s+)?exceeded|exceeded.*quota|storage quota|insufficient storage|no space left|disk full/i.test(
+			localModelErrorDetail,
+		);
 	const isConfigured = localWebGpuSelected
 		? localModelReady
 		: form.ai_provider === 'gemini'
@@ -306,7 +310,9 @@ export function AiProviderSection({
 			? 'El modelo está guardado y funciona en este dispositivo con CPU/WASM. WebGPU no pudo iniciarse; la inferencia sigue siendo local, aunque puede tardar más.'
 			: 'Descarga guardada en este navegador y acelerada con WebGPU. Sandy ya puede responder sin volver a descargarlo.'
 		: localModelError
-			? `${localModelErrorDetail} Revisa tu conexión e inténtalo de nuevo.`
+			? localModelSpaceError
+				? 'El navegador no tiene espacio suficiente para guardar este modelo. Libera espacio en las descargas guardadas o elige un modelo más pequeño y vuelve a intentarlo.'
+				: `${localModelErrorDetail} Revisa tu conexión e inténtalo de nuevo.`
 			: localModelRemoved
 				? 'El modelo se eliminó del almacenamiento de este navegador y se descargará de nuevo cuando lo vuelvas a usar.'
 				: localModelCancelling
@@ -435,7 +441,9 @@ export function AiProviderSection({
 			? 'Modelo listo en CPU/WASM'
 			: 'Modelo listo con WebGPU'
 		: localModelError
-			? 'No se pudo descargar el modelo'
+			? localModelSpaceError
+				? 'Espacio insuficiente'
+				: 'No se pudo descargar el modelo'
 			: localModelCancelling
 				? 'Cancelando la preparación'
 				: localModelCancelled
@@ -504,7 +512,37 @@ export function AiProviderSection({
 							{localModelCancelled ? 'Continuar descarga' : 'Reintentar descarga'}
 						</Button>
 					)}
-					{localModelError && localModelMemoryError && (
+					{localModelError && localModelSpaceError && (
+						<div className='mt-2 flex flex-wrap gap-2'>
+							{(cachedModelIds.length > 0 || partialCacheModelIds.length > 0) && (
+								<Button
+									type='button'
+									variant='outline'
+									size='sm'
+									onClick={() => setClearAllModelsDialogOpen(true)}
+								>
+									Liberar espacio
+								</Button>
+							)}
+							{LOCAL_BROWSER_MODELS.filter(
+								(model) =>
+									model.estimatedDownloadBytes < selectedBrowserModel.estimatedDownloadBytes,
+							)
+								.slice(0, 2)
+								.map((model) => (
+									<Button
+										key={model.id}
+										type='button'
+										variant='outline'
+										size='sm'
+										onClick={() => selectLocalBrowserModel(model.id)}
+									>
+										Usar {model.name}
+									</Button>
+								))}
+						</div>
+					)}
+					{localModelError && localModelMemoryError && !localModelSpaceError && (
 						<div className='mt-2 flex flex-wrap gap-2'>
 							{[
 								['onnx-community/Qwen3-0.6B-ONNX', 'Usar Qwen 3 · 0.6B'],
