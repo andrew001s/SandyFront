@@ -120,6 +120,7 @@ export function AiProviderSection({
 	const [partialCacheModelIds, setPartialCacheModelIds] = useState<string[]>([]);
 	const [failedCacheModelIds, setFailedCacheModelIds] = useState<string[]>([]);
 	const [isCheckingModelCache, setIsCheckingModelCache] = useState(false);
+	const [hasCheckedModelCache, setHasCheckedModelCache] = useState(false);
 	const [cacheInventoryError, setCacheInventoryError] = useState('');
 	const isClearingBrowserModel = clearingBrowserModelId !== null;
 	const modelTestController = useRef<AbortController | null>(null);
@@ -253,7 +254,10 @@ export function AiProviderSection({
 					}
 				})
 				.finally(() => {
-					if (active) setIsCheckingModelCache(false);
+					if (active) {
+						setIsCheckingModelCache(false);
+						setHasCheckedModelCache(true);
+					}
 				});
 		};
 		const refreshWhenVisible = () => {
@@ -778,8 +782,17 @@ export function AiProviderSection({
 											>
 												{model.name} · {model.download}
 												{model.webGpuOnly ? ' · requiere WebGPU' : ''}
-												{cachedModelIds.includes(model.id) ? ' · guardado' : ''}
-												{partialCacheModelIds.includes(model.id) ? ' · parcial' : ''}
+												{isCheckingModelCache
+													? ' · comprobando caché'
+													: cacheInventoryError
+														? ' · estado no disponible'
+														: hasCheckedModelCache
+															? cachedModelIds.includes(model.id)
+																? ' · guardado'
+																: partialCacheModelIds.includes(model.id)
+																	? ' · parcial'
+																	: ' · por descargar'
+															: ''}
 											</option>
 										))}
 									</select>
