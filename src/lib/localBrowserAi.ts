@@ -37,7 +37,8 @@ type StreamQueue = {
 };
 
 type Preparation = {
-	onStatus?: (detail: string) => void;
+	statusListeners: Set<(detail: string) => void>;
+	lastStatus?: string;
 	resolve: (runtime: LocalBrowserAiRuntime) => void;
 	reject: (error: Error) => void;
 };
@@ -54,6 +55,7 @@ const preparations = new Map<number, Preparation>();
 const cacheClears = new Map<number, CacheClear>();
 let preparationPromise: Promise<LocalBrowserAiRuntime> | null = null;
 let preparationModelId: string | null = null;
+let preparationId: number | null = null;
 
 function getWorker(): Worker {
 	if (worker) return worker;
@@ -82,13 +84,18 @@ function getWorker(): Worker {
 			}
 			const preparation = preparations.get(data.id);
 			if (!preparation) return;
-			if (data.type === 'status') preparation.onStatus?.(data.detail);
+			if (data.type === 'status') {
+				preparation.lastStatus = data.detail;
+				for (const listener of preparation.statusListeners) listener(data.detail);
+			}
 			if (data.type === 'prepared') {
 				preparations.delete(data.id);
+				if (preparationId === data.id) preparationId = null;
 				preparation.resolve({ device: data.device });
 			}
 			if (data.type === 'error') {
 				preparations.delete(data.id);
+				if (preparationId === data.id) preparationId = null;
 				preparation.reject(new Error(data.message));
 			}
 			return;
@@ -124,17 +131,30 @@ export function prepareLocalBrowserAi(
 	onStatus?: (detail: string) => void,
 	modelId = getStoredLocalBrowserModel(),
 ): Promise<LocalBrowserAiRuntime> {
-	if (preparationPromise && preparationModelId === modelId) return preparationPromise;
+	if (preparationPromise && preparationModelId === modelId) {
+		const currentPreparation = preparationId === null ? undefined : preparations.get(preparationId);
+		if (onStatus && currentPreparation) {
+			currentPreparation.statusListeners.add(onStatus);
+			if (currentPreparation.lastStatus) onStatus(currentPreparation.lastStatus);
+		}
+		return preparationPromise;
+	}
 	const id = nextId++;
 	const activeWorker = getWorker();
 	preparationModelId = modelId;
+	preparationId = id;
 	const promise = new Promise<LocalBrowserAiRuntime>((resolve, reject) => {
-		preparations.set(id, { onStatus, resolve, reject });
+		preparations.set(id, {
+			statusListeners: onStatus ? new Set([onStatus]) : new Set(),
+			resolve,
+			reject,
+		});
 		activeWorker.postMessage({ type: 'prepare', id, modelId });
 	}).catch((error: unknown) => {
 		if (preparationPromise === promise) {
 			preparationPromise = null;
 			preparationModelId = null;
+			preparationId = null;
 		}
 		throw error;
 	});
@@ -164,6 +184,7 @@ function clearLocalBrowserModelCaches(modelIds: string[]): Promise<LocalBrowserC
 		if (preparationModelId && modelIds.includes(preparationModelId)) {
 			preparationPromise = null;
 			preparationModelId = null;
+			preparationId = null;
 		}
 		return result;
 	});
