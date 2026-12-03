@@ -136,6 +136,8 @@ export function AiProviderSection({
 	const localModelOptimizing = /Optimizando el modelo/i.test(localModelStatus);
 	const localModelPreparing = /Preparando el modelo local/i.test(localModelStatus);
 	const localModelCancelling = /Cancelando descarga/i.test(localModelStatus);
+	const localModelBusy =
+		localModelDownloading || localModelPreparing || localModelOptimizing || localModelCancelling;
 	const localModelCancelled = /Descarga cancelada/i.test(localModelStatus);
 	const localModelRemoved = /Descarga eliminada/i.test(localModelStatus);
 	const localModelErrorDetail = localModelError
@@ -422,7 +424,7 @@ export function AiProviderSection({
 	};
 
 	const confirmRemoveLocalBrowserModel = async () => {
-		if (!modelToClear || isClearingBrowserModel || isTestingModel) return;
+		if (!modelToClear || isClearingBrowserModel || isTestingModel || localModelBusy) return;
 		await removeLocalBrowserModel(modelToClear);
 		setModelToClear(null);
 	};
@@ -876,7 +878,10 @@ export function AiProviderSection({
 														size='sm'
 														onClick={() => setModelToClear(model.id)}
 														disabled={
-															isClearingBrowserModel || isClearingAllBrowserModels || isTestingModel
+															isClearingBrowserModel ||
+															isClearingAllBrowserModels ||
+															isTestingModel ||
+															localModelBusy
 														}
 														aria-label={`Eliminar descarga de ${model.name}`}
 													>
@@ -1068,7 +1073,12 @@ export function AiProviderSection({
 							type='button'
 							variant='destructive'
 							onClick={() => void confirmRemoveLocalBrowserModel()}
-							disabled={!pendingBrowserModelClear || isClearingBrowserModel || isTestingModel}
+							disabled={
+								!pendingBrowserModelClear ||
+								isClearingBrowserModel ||
+								isTestingModel ||
+								localModelBusy
+							}
 						>
 							{isClearingBrowserModel && <LoaderCircle className='size-4 animate-spin' />}
 							{isClearingBrowserModel ? 'Eliminando…' : 'Eliminar descarga'}
