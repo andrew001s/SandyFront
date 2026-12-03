@@ -137,6 +137,7 @@ export function AiProviderSection({
 	const localModelErrorDetail = localModelError
 		? localModelStatus.replace(/^No se pudo preparar el modelo:\s*/i, '')
 		: '';
+	const localModelMemoryError = /No alcanzó la memoria disponible/i.test(localModelErrorDetail);
 	const isConfigured = localWebGpuSelected
 		? localModelReady
 		: form.ai_provider === 'gemini'
@@ -312,6 +313,16 @@ export function AiProviderSection({
 									? 'Cargando el modelo guardado en este navegador y preparando el motor local.'
 									: 'La primera descarga puede tardar. Espera a que termine; después el modelo quedará guardado en este navegador.';
 
+	const selectLocalBrowserModel = (modelId: string) => {
+		storeLocalBrowserModel(modelId);
+		modelTestController.current?.abort();
+		setBrowserModelId(modelId);
+		setLocalModelStatus('');
+		setModelCacheNotice('');
+		setModelTestResponse('');
+		setModelTestError('');
+	};
+
 	const runLocalModelPreview = async () => {
 		const message = modelTestPrompt.trim();
 		if (!message || isTestingModel || !localModelReady) return;
@@ -478,6 +489,24 @@ export function AiProviderSection({
 						>
 							{localModelCancelled ? 'Continuar descarga' : 'Reintentar descarga'}
 						</Button>
+					)}
+					{localModelError && localModelMemoryError && (
+						<div className='mt-2 flex flex-wrap gap-2'>
+							{[
+								['onnx-community/Qwen3-0.6B-ONNX', 'Usar Qwen 3 · 0.6B'],
+								['onnx-community/Qwen2.5-0.5B-Instruct', 'Usar Qwen 2.5 · 0.5B'],
+							].map(([modelId, label]) => (
+								<Button
+									key={modelId}
+									type='button'
+									variant='outline'
+									size='sm'
+									onClick={() => selectLocalBrowserModel(modelId)}
+								>
+									{label}
+								</Button>
+							))}
+						</div>
 					)}
 					{(localModelDownloading ||
 						localModelPreparing ||
@@ -654,15 +683,7 @@ export function AiProviderSection({
 									<select
 										id='local_browser_model'
 										value={browserModelId}
-										onChange={(event) => {
-											storeLocalBrowserModel(event.target.value);
-											modelTestController.current?.abort();
-											setBrowserModelId(event.target.value);
-											setLocalModelStatus('');
-											setModelCacheNotice('');
-											setModelTestResponse('');
-											setModelTestError('');
-										}}
+										onChange={(event) => selectLocalBrowserModel(event.target.value)}
 										className='flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
 									>
 										{LOCAL_BROWSER_MODELS.map((model) => (
