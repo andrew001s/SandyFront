@@ -5,9 +5,7 @@ import { pipeline } from '@huggingface/transformers';
 type Status = 'loading' | 'ready' | 'transcribing' | 'error';
 type WorkerRequest = {
 	id: number;
-	audio: Float32Array;
-	language: string;
-};
+} & ({ type: 'prepare' } | { type: 'transcribe'; audio: Float32Array; language: string });
 type LocalTranscriber = {
 	(audio: Float32Array, options: { language: string; task: string }): Promise<{ text: string }>;
 	dispose?: () => Promise<void> | void;
@@ -85,8 +83,32 @@ async function transcribeWithFallback(audio: Float32Array, language: string) {
 }
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
-	const { id, audio, language } = event.data;
+	const request = event.data;
+	const { id } = request;
+	if (request.type === 'prepare') {
+		try {
+			postStatus('loading', 'Preparando Whisper local antes de hablar…');
+			await loadTranscriber();
+			postStatus(
+				'ready',
+				activeDevice === 'webgpu' ? 'Whisper local · WebGPU' : 'Whisper local · CPU',
+			);
+			self.postMessage({ type: 'result', id, text: '' });
+		} catch (error) {
+			postStatus(
+				'error',
+				error instanceof Error ? error.message : 'Falló la carga de Whisper local.',
+			);
+			self.postMessage({
+				type: 'result',
+				id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+		return;
+	}
 	try {
+		const { audio, language } = request;
 		postStatus('loading', 'Preparando transcripción local…');
 		await loadTranscriber();
 		postStatus(

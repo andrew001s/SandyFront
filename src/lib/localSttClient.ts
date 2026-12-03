@@ -10,6 +10,7 @@ export class LocalSttClient {
 	private nextId = 1;
 	private pending = new Map<number, PendingRequest>();
 	private onStatus: (status: LocalSttStatus, detail?: string) => void;
+	private preparation: Promise<void> | null = null;
 
 	constructor(onStatus: (status: LocalSttStatus, detail?: string) => void) {
 		this.onStatus = onStatus;
@@ -48,12 +49,26 @@ export class LocalSttClient {
 		const copy = audio.slice();
 		return new Promise((resolve, reject) => {
 			this.pending.set(id, { resolve, reject });
-			this.worker.postMessage({ id, audio: copy, language }, [copy.buffer]);
+			this.worker.postMessage({ id, type: 'transcribe', audio: copy, language }, [copy.buffer]);
 		});
+	}
+
+	prepare(): Promise<void> {
+		if (this.preparation) return this.preparation;
+		const id = this.nextId++;
+		this.preparation = new Promise<void>((resolve, reject) => {
+			this.pending.set(id, { resolve: () => resolve(), reject });
+			this.worker.postMessage({ id, type: 'prepare' });
+		}).catch((error: unknown) => {
+			this.preparation = null;
+			throw error;
+		});
+		return this.preparation;
 	}
 
 	destroy() {
 		this.worker.terminate();
+		this.preparation = null;
 		for (const request of this.pending.values())
 			request.reject(new Error('Transcripción cancelada.'));
 		this.pending.clear();

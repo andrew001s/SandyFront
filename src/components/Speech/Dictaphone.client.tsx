@@ -164,9 +164,35 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 				.catch((error) => console.error('No se pudo cerrar VAD local:', error));
 	}, []);
 
+	const ensureLocalSttClient = useCallback(() => {
+		if (!localSttRef.current) {
+			localSttRef.current = new LocalSttClient((status, detail) => {
+				setLocalSttStatus(status);
+				if (detail) setLocalSttDetail(detail);
+			});
+		}
+		return localSttRef.current;
+	}, []);
+
 	const startLocalVad = useCallback(() => {
 		if (localVadRef.current || vadInitRef.current) return;
 		const generation = ++vadGenerationRef.current;
+		if (effectiveSttProvider === 'local') {
+			setLocalSttStatus('loading');
+			setLocalSttDetail('Preparando Whisper local…');
+			void ensureLocalSttClient()
+				.prepare()
+				.catch((error: unknown) => {
+					if (generation !== vadGenerationRef.current) return;
+					console.error('No se pudo preparar Whisper local:', error);
+					setLocalSttStatus('error');
+					setLocalSttDetail(
+						error instanceof Error
+							? error.message
+							: 'No se pudo preparar Whisper local. Revisa la conexión e inténtalo de nuevo.',
+					);
+				});
+		}
 		vadInitRef.current = (async () => {
 			let detector: Awaited<ReturnType<typeof createLocalSpeechDetector>> | null = null;
 			try {
@@ -194,7 +220,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 				if (generation === vadGenerationRef.current) vadInitRef.current = null;
 			}
 		})();
-	}, [effectiveSttProvider, stopSpeechOnVoice]);
+	}, [effectiveSttProvider, ensureLocalSttClient, stopSpeechOnVoice]);
 
 	// Corta TTS y generación en cuanto aparece una hipótesis parcial del STT;
 	// no espera a que la frase se finalice ni a que venza el debounce de silencio.
@@ -372,16 +398,9 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 		async (audio: Float32Array) => {
 			if (localSttStatus === 'error') return;
 			const generation = localSttGenerationRef.current;
-			if (!localSttRef.current) {
-				localSttRef.current = new LocalSttClient((status, detail) => {
-					setLocalSttStatus(status);
-					if (detail) setLocalSttDetail(detail);
-				});
-			}
+			const client = ensureLocalSttClient();
 			try {
-				const recognized = (
-					await localSttRef.current.transcribe(audio, settings?.language || 'es-ES')
-				).trim();
+				const recognized = (await client.transcribe(audio, settings?.language || 'es-ES')).trim();
 				if (!recognized) return;
 				setLocalTranscript(recognized);
 				transcriptRef.current = recognized;
@@ -396,7 +415,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 				toast.error('No se pudo transcribir con Whisper local');
 			}
 		},
-		[localSttStatus, sendTranscript, settings?.language],
+		[ensureLocalSttClient, localSttStatus, sendTranscript, settings?.language],
 	);
 	onLocalAudioRef.current = transcribeLocalAudio;
 
