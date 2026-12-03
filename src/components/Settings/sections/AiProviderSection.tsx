@@ -113,12 +113,16 @@ export function AiProviderSection({
 	const modelTestController = useRef<AbortController | null>(null);
 	const localWebGpuSelected = form.ai_provider === 'local' && localAiMode === 'webgpu';
 	const selectedBrowserModel = getLocalBrowserModel(browserModelId);
+	const localModelDownloading = /Descargando modelo local/i.test(localModelStatus);
 	const localModelProgressMatch = localModelStatus.match(/Descargando modelo local:\s*(\d+)%/i);
 	const localModelProgress = localModelProgressMatch ? Number(localModelProgressMatch[1]) : null;
+	const localModelTransferDetail =
+		localModelDownloading && localModelStatus.includes('·')
+			? localModelStatus.slice(localModelStatus.indexOf('·') + 1).trim()
+			: '';
 	const localModelReady = /Modelo local listo/i.test(localModelStatus);
 	const localModelError = /No se pudo preparar el modelo:/i.test(localModelStatus);
 	const localModelFallback = /WebGPU no pudo iniciar|CPU\/WASM/i.test(localModelStatus);
-	const localModelDownloading = /Descargando modelo local/i.test(localModelStatus);
 	const localModelOptimizing = /Optimizando el modelo/i.test(localModelStatus);
 	const localModelPreparing = /Preparando el modelo local/i.test(localModelStatus);
 	const localModelCancelling = /Cancelando descarga/i.test(localModelStatus);
@@ -414,6 +418,11 @@ export function AiProviderSection({
 								style={{ width: `${localModelProgress}%` }}
 							/>
 						</div>
+					)}
+					{localModelTransferDetail && (
+						<p className='mt-1 text-muted-foreground text-xs tabular-nums'>
+							{localModelTransferDetail}
+						</p>
 					)}
 					{localModelError && (
 						<Button

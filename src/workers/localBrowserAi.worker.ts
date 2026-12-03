@@ -45,6 +45,11 @@ function waitForQueueToIdle(): Promise<void> {
 
 const postStatus = (id: number, detail: string) => self.postMessage({ type: 'status', id, detail });
 
+function formatTransferSize(bytes: number): string {
+	const gigabytes = bytes / 1024 ** 3;
+	return gigabytes >= 1 ? `${gigabytes.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
 function combineAbortSignals(...signals: Array<AbortSignal | undefined>) {
 	const controller = new AbortController();
 	const cleanups: Array<() => void> = [];
@@ -92,13 +97,29 @@ async function createGenerator(
 	if (!model) throw new Error('El modelo de navegador seleccionado no está disponible.');
 	runtimeDeviceByModel.delete(modelId);
 	postStatus(id, 'Preparando el modelo local…');
+	let hasAggregateProgress = false;
 	const progress = {
-		progress_callback: (info: { status?: string; progress?: number }) => {
-			if (info.status === 'progress') {
+		progress_callback: (info: {
+			status?: string;
+			progress?: number;
+			loaded?: number;
+			total?: number;
+		}) => {
+			if (info.status === 'progress_total') hasAggregateProgress = true;
+			if (
+				info.status === 'progress_total' ||
+				(info.status === 'progress' && !hasAggregateProgress)
+			) {
 				const percent = Math.round(info.progress ?? 0);
+				const transfer =
+					info.loaded !== undefined && info.total !== undefined && info.total > 0
+						? ` · ${formatTransferSize(info.loaded)} / ${formatTransferSize(info.total)}`
+						: '';
 				postStatus(
 					id,
-					percent > 0 ? `Descargando modelo local: ${percent}%` : 'Descargando modelo local…',
+					percent > 0
+						? `Descargando modelo local: ${percent}%${transfer}`
+						: `Descargando modelo local…${transfer}`,
 				);
 			}
 		},
