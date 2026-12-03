@@ -189,13 +189,14 @@ export async function speakTextStream(
 		if (tail && !pipelineSignal.aborted) {
 			enqueueSegment(tail);
 		}
-		onTextComplete?.(fullText, performance.now() - llmStartedAt);
+		const cleanFullText = cleanSpeechText(fullText);
+		onTextComplete?.(cleanFullText, performance.now() - llmStartedAt);
 
 		await chain;
 		if (fullText) {
-			speechDeduplicator.record(fullText);
+			speechDeduplicator.record(cleanFullText);
 		}
-		return fullText;
+		return cleanFullText;
 	} finally {
 		signal?.removeEventListener('abort', abortSession);
 		sessionSignal.removeEventListener('abort', abortSession);

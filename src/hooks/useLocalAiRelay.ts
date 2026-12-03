@@ -22,6 +22,7 @@ import { streamLocalBrowserAi } from '@/lib/localBrowserAi';
 import { getStoredLocalBrowserModel } from '@/lib/localBrowserModels';
 import { trackAiResponseSucceeded } from '@/lib/posthog-activation';
 import { speakTextStream } from '@/lib/speechPipeline';
+import { cleanSpeechText } from '@/lib/speechText';
 import { getStoredTtsProvider } from '@/lib/tts-provider';
 import { useAuth } from '@clerk/nextjs';
 import posthog from 'posthog-js';
@@ -169,6 +170,7 @@ export function useLocalAiRelay(): void {
 					for await (const delta of deltas) {
 						texto += delta;
 					}
+					texto = cleanSpeechText(texto);
 					llmLatencyMs = performance.now() - interactionStartedAt;
 				}
 

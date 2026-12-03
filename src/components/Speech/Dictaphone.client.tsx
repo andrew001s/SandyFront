@@ -21,6 +21,7 @@ import { createLocalSpeechDetector } from '@/lib/localSpeechDetector';
 import { LocalSttClient, type LocalSttStatus } from '@/lib/localSttClient';
 import { trackAiResponseSucceeded } from '@/lib/posthog-activation';
 import { speakTextStream } from '@/lib/speechPipeline';
+import { cleanSpeechText } from '@/lib/speechText';
 import { getStoredSttProvider } from '@/lib/stt-provider';
 import { getStoredTtsProvider } from '@/lib/tts-provider';
 import { cn } from '@/lib/utils';
@@ -260,6 +261,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 					for await (const delta of stream) {
 						text += delta;
 					}
+					text = cleanSpeechText(text);
 					llmLatencyMs = performance.now() - interactionStartedAt;
 					trackAiResponseSucceeded(text, effectiveAiProvider, 'text', 'microphone', {
 						llmLatencyMs,
