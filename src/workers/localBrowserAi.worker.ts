@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
 import { LOCAL_BROWSER_MODELS } from '@/lib/localBrowserModels';
-import { ModelRegistry, TextStreamer, pipeline } from '@huggingface/transformers';
+import { ModelRegistry, TextStreamer, env, pipeline } from '@huggingface/transformers';
 
 type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
 type LocalBrowserGenerationMode = 'chat' | 'voice' | 'strict';
@@ -14,6 +14,7 @@ type RequestMessage =
 			generationMode: LocalBrowserGenerationMode;
 	  }
 	| { type: 'prepare'; id: number; modelId: string }
+	| { type: 'cancel-prepare'; id: number }
 	| { type: 'clear-cache'; id: number; modelIds: string[] }
 	| { type: 'abort'; id: number };
 type LocalGenerator = {
@@ -32,6 +33,7 @@ let warmedModelId: string | null = null;
 const runtimeDeviceByModel = new Map<string, 'webgpu' | 'wasm'>();
 let loadChain: Promise<void> = Promise.resolve();
 const controllers = new Map<number, AbortController>();
+const preparationControllers = new Map<number, AbortController>();
 const requestQueue: Array<Extract<RequestMessage, { type: 'generate' }>> = [];
 const queueIdleWaiters: Array<() => void> = [];
 let processingQueue = false;
@@ -43,7 +45,49 @@ function waitForQueueToIdle(): Promise<void> {
 
 const postStatus = (id: number, detail: string) => self.postMessage({ type: 'status', id, detail });
 
-async function createGenerator(id: number, modelId: string): Promise<LocalGenerator> {
+function combineAbortSignals(...signals: Array<AbortSignal | undefined>) {
+	const controller = new AbortController();
+	const cleanups: Array<() => void> = [];
+	for (const signal of signals) {
+		if (!signal) continue;
+		if (signal.aborted) {
+			controller.abort(signal.reason);
+			break;
+		}
+		const abort = () => controller.abort(signal.reason);
+		signal.addEventListener('abort', abort, { once: true });
+		cleanups.push(() => signal.removeEventListener('abort', abort));
+	}
+	return {
+		signal: controller.signal,
+		dispose: () => {
+			for (const cleanup of cleanups) cleanup();
+		},
+	};
+}
+
+async function withAbortableFetch<T>(
+	signal: AbortSignal | undefined,
+	action: () => Promise<T>,
+): Promise<T> {
+	if (!signal) return action();
+	const originalFetch = env.fetch;
+	env.fetch = (input, init = {}) => {
+		const combined = combineAbortSignals(signal, init.signal as AbortSignal | undefined);
+		return originalFetch(input, { ...init, signal: combined.signal }).finally(combined.dispose);
+	};
+	try {
+		return await action();
+	} finally {
+		env.fetch = originalFetch;
+	}
+}
+
+async function createGenerator(
+	id: number,
+	modelId: string,
+	signal?: AbortSignal,
+): Promise<LocalGenerator> {
 	const model = LOCAL_BROWSER_MODELS.find((candidate) => candidate.id === modelId);
 	if (!model) throw new Error('El modelo de navegador seleccionado no está disponible.');
 	runtimeDeviceByModel.delete(modelId);
@@ -59,39 +103,49 @@ async function createGenerator(id: number, modelId: string): Promise<LocalGenera
 			}
 		},
 	};
-	if (typeof navigator !== 'undefined' && 'gpu' in navigator) {
-		try {
-			const instance = await pipeline('text-generation', modelId, {
-				...progress,
-				device: 'webgpu',
-				dtype: model.dtype,
-			});
-			runtimeDeviceByModel.set(modelId, 'webgpu');
-			return instance as unknown as LocalGenerator;
-		} catch (error) {
-			if (model.webGpuOnly) {
-				throw new Error('Este modelo requiere una GPU compatible con WebGPU y no pudo iniciarse.', {
-					cause: error,
+	return withAbortableFetch(signal, async () => {
+		if (typeof navigator !== 'undefined' && 'gpu' in navigator) {
+			try {
+				const instance = await pipeline('text-generation', modelId, {
+					...progress,
+					device: 'webgpu',
+					dtype: model.dtype,
 				});
+				runtimeDeviceByModel.set(modelId, 'webgpu');
+				return instance as unknown as LocalGenerator;
+			} catch (error) {
+				if (signal?.aborted) throw error;
+				if (model.webGpuOnly) {
+					throw new Error(
+						'Este modelo requiere una GPU compatible con WebGPU y no pudo iniciarse.',
+						{
+							cause: error,
+						},
+					);
+				}
+				postStatus(id, 'WebGPU no pudo iniciar; probando CPU/WASM…');
 			}
-			postStatus(id, 'WebGPU no pudo iniciar; probando CPU/WASM…');
 		}
-	}
-	if (model.webGpuOnly) {
-		throw new Error(
-			'Este modelo requiere WebGPU. Prueba con Gemma o Qwen si tu navegador no lo admite.',
-		);
-	}
-	const instance = await pipeline('text-generation', modelId, {
-		...progress,
-		device: 'wasm',
-		dtype: model.dtype,
+		if (model.webGpuOnly) {
+			throw new Error(
+				'Este modelo requiere WebGPU. Prueba con Gemma o Qwen si tu navegador no lo admite.',
+			);
+		}
+		const instance = await pipeline('text-generation', modelId, {
+			...progress,
+			device: 'wasm',
+			dtype: model.dtype,
+		});
+		runtimeDeviceByModel.set(modelId, 'wasm');
+		return instance as unknown as LocalGenerator;
 	});
-	runtimeDeviceByModel.set(modelId, 'wasm');
-	return instance as unknown as LocalGenerator;
 }
 
-async function loadGenerator(id: number, modelId: string): Promise<LocalGenerator> {
+async function loadGenerator(
+	id: number,
+	modelId: string,
+	signal?: AbortSignal,
+): Promise<LocalGenerator> {
 	let resolveLoad: (() => void) | undefined;
 	const previousLoad = loadChain;
 	loadChain = new Promise<void>((resolve) => {
@@ -99,6 +153,7 @@ async function loadGenerator(id: number, modelId: string): Promise<LocalGenerato
 	});
 	await previousLoad;
 	try {
+		if (signal?.aborted) throw new DOMException('Model preparation cancelled', 'AbortError');
 		let generator: LocalGenerator;
 		if (generatorModelId === modelId && generatorPromise) {
 			generator = await generatorPromise;
@@ -116,7 +171,7 @@ async function loadGenerator(id: number, modelId: string): Promise<LocalGenerato
 			generatorPromise = null;
 			generatorModelId = modelId;
 			warmedModelId = null;
-			const load = createGenerator(id, modelId);
+			const load = createGenerator(id, modelId, signal);
 			generatorPromise = load;
 			try {
 				generator = await load;
@@ -135,12 +190,33 @@ async function loadGenerator(id: number, modelId: string): Promise<LocalGenerato
 				await generator([{ role: 'user', content: 'ok' }], {
 					max_new_tokens: 1,
 					do_sample: false,
+					signal,
 				});
-			} catch {
+			} catch (error) {
+				if (signal?.aborted) {
+					await generator.dispose?.();
+					if (generatorModelId === modelId) {
+						generatorPromise = null;
+						generatorModelId = null;
+						warmedModelId = null;
+						runtimeDeviceByModel.delete(modelId);
+					}
+					throw error;
+				}
 				// La optimización es opcional; si falla, el primer mensaje intenta generar normalmente.
 				postStatus(id, 'Modelo cargado; se omitió la optimización inicial.');
 			}
 			warmedModelId = modelId;
+		}
+		if (signal?.aborted) {
+			await generator.dispose?.();
+			if (generatorModelId === modelId) {
+				generatorPromise = null;
+				generatorModelId = null;
+				warmedModelId = null;
+				runtimeDeviceByModel.delete(modelId);
+			}
+			throw new DOMException('Model preparation cancelled', 'AbortError');
 		}
 		return generator;
 	} finally {
@@ -249,9 +325,15 @@ self.onmessage = (event: MessageEvent<RequestMessage>) => {
 		controllers.get(request.id)?.abort();
 		return;
 	}
+	if (request.type === 'cancel-prepare') {
+		preparationControllers.get(request.id)?.abort();
+		return;
+	}
 	if (request.type === 'prepare') {
+		const controller = new AbortController();
+		preparationControllers.set(request.id, controller);
 		void waitForQueueToIdle()
-			.then(() => loadGenerator(request.id, request.modelId))
+			.then(() => loadGenerator(request.id, request.modelId, controller.signal))
 			.then(() =>
 				self.postMessage({
 					type: 'prepared',
@@ -261,17 +343,25 @@ self.onmessage = (event: MessageEvent<RequestMessage>) => {
 			)
 			.catch((error) =>
 				self.postMessage({
-					type: 'error',
+					type: controller.signal.aborted ? 'cancelled' : 'error',
 					id: request.id,
 					message: error instanceof Error ? error.message : String(error),
 				}),
-			);
+			)
+			.finally(() => preparationControllers.delete(request.id));
 		return;
 	}
 	if (request.type === 'clear-cache') {
 		void (async () => {
-			if (processingQueue || controllers.size || requestQueue.length) {
-				throw new Error('Espera a que termine la respuesta actual antes de borrar el modelo.');
+			if (
+				processingQueue ||
+				controllers.size ||
+				requestQueue.length ||
+				preparationControllers.size
+			) {
+				throw new Error(
+					'Espera a que termine la descarga o respuesta actual antes de borrar modelos.',
+				);
 			}
 			const models = request.modelIds.map((modelId) =>
 				LOCAL_BROWSER_MODELS.find((candidate) => candidate.id === modelId),

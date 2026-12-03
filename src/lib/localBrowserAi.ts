@@ -12,6 +12,7 @@ type StreamEvent =
 	| { type: 'delta'; id: number; text: string }
 	| { type: 'done'; id: number }
 	| { type: 'prepared'; id: number; device: 'webgpu' | 'wasm' }
+	| { type: 'cancelled'; id: number; message: string }
 	| {
 			type: 'cache-cleared';
 			id: number;
@@ -98,6 +99,11 @@ function getWorker(): Worker {
 				if (preparationId === data.id) preparationId = null;
 				preparation.reject(new Error(data.message));
 			}
+			if (data.type === 'cancelled') {
+				preparations.delete(data.id);
+				if (preparationId === data.id) preparationId = null;
+				preparation.reject(new DOMException('Descarga cancelada.', 'AbortError'));
+			}
 			return;
 		}
 		if (data.type === 'delta') request.values.push(data.text);
@@ -141,6 +147,9 @@ export function prepareLocalBrowserAi(
 	}
 	const id = nextId++;
 	const activeWorker = getWorker();
+	if (preparationId !== null) {
+		activeWorker.postMessage({ type: 'cancel-prepare', id: preparationId });
+	}
 	preparationModelId = modelId;
 	preparationId = id;
 	const promise = new Promise<LocalBrowserAiRuntime>((resolve, reject) => {
@@ -160,6 +169,12 @@ export function prepareLocalBrowserAi(
 	});
 	preparationPromise = promise;
 	return preparationPromise;
+}
+
+/** Stops the currently loading model, if it matches the selected model. */
+export function cancelLocalBrowserAiPreparation(modelId?: string): void {
+	if (preparationId === null || (modelId && preparationModelId !== modelId)) return;
+	worker?.postMessage({ type: 'cancel-prepare', id: preparationId });
 }
 
 /** Unloads an idle model and deletes only its Transformers.js browser cache. */

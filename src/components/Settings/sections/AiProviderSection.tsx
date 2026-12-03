@@ -22,6 +22,7 @@ import type { AiProvider } from '@/lib/ai-provider';
 import type { LocalAiMode } from '@/lib/local-ai-config';
 import { buildLocalBrowserPrompt } from '@/lib/localAiPrompt';
 import {
+	cancelLocalBrowserAiPreparation,
 	clearAllLocalBrowserModelCaches,
 	clearLocalBrowserModelCache,
 	prepareLocalBrowserAi,
@@ -120,6 +121,8 @@ export function AiProviderSection({
 	const localModelDownloading = /Descargando modelo local/i.test(localModelStatus);
 	const localModelOptimizing = /Optimizando el modelo/i.test(localModelStatus);
 	const localModelPreparing = /Preparando el modelo local/i.test(localModelStatus);
+	const localModelCancelling = /Cancelando descarga/i.test(localModelStatus);
+	const localModelCancelled = /Descarga cancelada/i.test(localModelStatus);
 	const localModelRemoved = /Descarga eliminada/i.test(localModelStatus);
 	const localModelErrorDetail = localModelError
 		? localModelStatus.replace(/^No se pudo preparar el modelo:\s*/i, '')
@@ -136,15 +139,19 @@ export function AiProviderSection({
 			? 'Listo'
 			: localModelError
 				? 'Revisar'
-				: !browserSupportsWebGpu
-					? 'No compatible'
-					: localModelRemoved
-						? 'Sin descargar'
-						: localModelDownloading
-							? 'Descargando'
-							: localModelOptimizing
-								? 'Optimizando'
-								: 'Preparando'
+				: localModelCancelling
+					? 'Cancelando'
+					: !browserSupportsWebGpu
+						? 'No compatible'
+						: localModelRemoved
+							? 'Sin descargar'
+							: localModelCancelled
+								? 'Cancelada'
+								: localModelDownloading
+									? 'Descargando'
+									: localModelOptimizing
+										? 'Optimizando'
+										: 'Preparando'
 		: isConfigured
 			? 'Listo'
 			: 'Pendiente';
@@ -218,6 +225,11 @@ export function AiProviderSection({
 			})
 			.catch((error: unknown) => {
 				if (!active) return;
+				if (error instanceof DOMException && error.name === 'AbortError') {
+					setLocalModelStatus('Descarga cancelada.');
+					setStorageRefresh((value) => value + 1);
+					return;
+				}
 				const detail = error instanceof Error ? error.message : String(error);
 				setLocalModelStatus(`No se pudo preparar el modelo: ${detail.slice(0, 140)}`);
 				setStorageRefresh((value) => value + 1);
@@ -242,13 +254,17 @@ export function AiProviderSection({
 			? `${localModelErrorDetail} Revisa tu conexión e inténtalo de nuevo.`
 			: localModelRemoved
 				? 'El modelo se eliminó del almacenamiento de este navegador y se descargará de nuevo cuando lo vuelvas a usar.'
-				: localModelOptimizing
-					? 'La descarga terminó. Se está preparando el motor para reducir la espera de la primera respuesta.'
-					: localModelFallback
-						? 'La aceleración gráfica no inició; estamos probando el procesamiento local compatible.'
-						: localModelPreparing
-							? 'Cargando el modelo guardado en este navegador y preparando el motor local.'
-							: 'La primera descarga puede tardar. Espera a que termine; después el modelo quedará guardado en este navegador.';
+				: localModelCancelling
+					? 'Se está deteniendo la descarga y cerrando la solicitud activa.'
+					: localModelCancelled
+						? 'Se detuvo la descarga. Los archivos que ya se recibieron pueden permanecer en caché y se reutilizarán si vuelves a preparar este modelo.'
+						: localModelOptimizing
+							? 'La descarga terminó. Se está preparando el motor para reducir la espera de la primera respuesta.'
+							: localModelFallback
+								? 'La aceleración gráfica no inició; estamos probando el procesamiento local compatible.'
+								: localModelPreparing
+									? 'Cargando el modelo guardado en este navegador y preparando el motor local.'
+									: 'La primera descarga puede tardar. Espera a que termine; después el modelo quedará guardado en este navegador.';
 
 	const runLocalModelPreview = async () => {
 		const message = modelTestPrompt.trim();
@@ -346,17 +362,21 @@ export function AiProviderSection({
 			: 'Modelo listo con WebGPU'
 		: localModelError
 			? 'No se pudo descargar el modelo'
-			: localModelRemoved
-				? 'Descarga eliminada'
-				: localModelDownloading
-					? `Descargando el modelo de respuesta${localModelProgress === null ? '' : ` · ${localModelProgress}%`}`
-					: localModelOptimizing
-						? 'Optimizando para la primera respuesta'
-						: localModelFallback
-							? 'Preparando una alternativa compatible'
-							: localModelPreparing
-								? 'Cargando el modelo local'
-								: 'Preparando el modelo local';
+			: localModelCancelling
+				? 'Cancelando la preparación'
+				: localModelCancelled
+					? 'Descarga cancelada'
+					: localModelRemoved
+						? 'Descarga eliminada'
+						: localModelDownloading
+							? `Descargando el modelo de respuesta${localModelProgress === null ? '' : ` · ${localModelProgress}%`}`
+							: localModelOptimizing
+								? 'Optimizando para la primera respuesta'
+								: localModelFallback
+									? 'Preparando una alternativa compatible'
+									: localModelPreparing
+										? 'Cargando el modelo local'
+										: 'Preparando el modelo local';
 	const modelStatusCard = localWebGpuSelected && browserSupportsWebGpu && (
 		<div
 			className={`rounded-xl border p-3 ${localModelError ? 'border-destructive/30 bg-destructive/5' : localModelReady ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-primary/25 bg-primary/5'}`}
@@ -370,6 +390,8 @@ export function AiProviderSection({
 						<AlertCircle className='size-4 text-destructive' />
 					) : localModelDownloading ? (
 						<Download className='size-4 text-primary' />
+					) : localModelCancelled ? (
+						<Download className='size-4 text-muted-foreground' />
 					) : (
 						<LoaderCircle className='size-4 animate-spin text-primary' />
 					)}
@@ -401,6 +423,27 @@ export function AiProviderSection({
 							className='mt-1 h-auto p-0 font-medium text-xs'
 						>
 							Reintentar descarga
+						</Button>
+					)}
+					{(localModelDownloading ||
+						localModelPreparing ||
+						localModelOptimizing ||
+						localModelCancelling) && (
+						<Button
+							type='button'
+							variant='link'
+							onClick={() => {
+								cancelLocalBrowserAiPreparation(browserModelId);
+								setLocalModelStatus('Cancelando descarga…');
+							}}
+							disabled={localModelCancelling}
+							className='mt-1 h-auto p-0 font-medium text-xs'
+						>
+							{localModelCancelling
+								? 'Cancelando…'
+								: localModelDownloading
+									? 'Cancelar descarga'
+									: 'Cancelar preparación'}
 						</Button>
 					)}
 				</div>
@@ -696,7 +739,13 @@ export function AiProviderSection({
 										variant='outline'
 										onClick={() => setClearAllModelsDialogOpen(true)}
 										disabled={
-											isClearingAllBrowserModels || isClearingBrowserModel || isTestingModel
+											isClearingAllBrowserModels ||
+											isClearingBrowserModel ||
+											isTestingModel ||
+											localModelDownloading ||
+											localModelPreparing ||
+											localModelOptimizing ||
+											localModelCancelling
 										}
 									>
 										{isClearingAllBrowserModels ? (
