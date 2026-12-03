@@ -8,10 +8,19 @@ import {
 	type VrmBackgroundState,
 	fileToDataUrl,
 } from '@/lib/avatar/vrmBackground';
+import { vrmManager } from '@/lib/avatar/vrmManager';
 import {
+	type SavedVrmScene,
+	deleteVrmScene,
+	getSavedVrmScenes,
+	saveVrmScene,
+} from '@/lib/avatar/vrmScenes';
+import {
+	BookmarkPlus,
 	Check,
 	Image as ImageIcon,
 	Palette,
+	Play,
 	RotateCcw,
 	Sliders,
 	Trash2,
@@ -19,7 +28,7 @@ import {
 	X,
 } from 'lucide-react';
 import Image from 'next/image';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 interface Props {
@@ -33,7 +42,39 @@ export function VrmStudioBackgroundPanel({ state, onChange, onClose }: Props) {
 		state.mode === 'image' ? 'image' : state.mode === 'color' ? 'color' : 'presets',
 	);
 	const [tempColor, setTempColor] = useState<string>(state.customColor || '#18181b');
+	const [savedScenes, setSavedScenes] = useState<SavedVrmScene[]>([]);
+	const [sceneName, setSceneName] = useState('');
+	const [sceneSaveError, setSceneSaveError] = useState(false);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+	useEffect(() => setSavedScenes(getSavedVrmScenes()), []);
+
+	const handleSaveScene = () => {
+		const next = saveVrmScene(sceneName, state, vrmManager.getIdleSettings());
+		if (!next) {
+			setSceneSaveError(true);
+			return;
+		}
+		setSavedScenes(next);
+		setSceneName('');
+		setSceneSaveError(false);
+	};
+
+	const handleApplyScene = (scene: SavedVrmScene) => {
+		onChange(scene.background);
+		vrmManager.setIdleSettings(scene.idle);
+		toast.success(`Escena "${scene.name}" aplicada`);
+	};
+
+	const handleDeleteScene = (id: string) => {
+		const next = deleteVrmScene(id);
+		if (next) {
+			setSavedScenes(next);
+			setSceneSaveError(false);
+		} else {
+			setSceneSaveError(true);
+		}
+	};
 
 	const handleSelectPreset = (presetId: VrmBackgroundPresetId) => {
 		const next: VrmBackgroundState = {
@@ -135,6 +176,79 @@ export function VrmStudioBackgroundPanel({ state, onChange, onClose }: Props) {
 					</Button>
 				</div>
 			</div>
+
+			<section
+				aria-label='Escenas guardadas'
+				className='space-y-2 rounded-xl border border-border/60 bg-muted/20 p-2.5'
+			>
+				<div className='flex items-center justify-between gap-2'>
+					<div className='min-w-0'>
+						<h4 className='font-semibold text-xs'>Escenas</h4>
+						<p className='text-[10px] text-muted-foreground'>Fondo y movimiento del avatar</p>
+					</div>
+					<div className='flex min-w-0 gap-1.5'>
+						<input
+							aria-label='Nombre de la escena'
+							className='h-8 w-32 rounded-md border border-border bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring'
+							maxLength={28}
+							onChange={(event) => {
+								setSceneName(event.target.value);
+								setSceneSaveError(false);
+							}}
+							onKeyDown={(event) => {
+								if (event.key === 'Enter' && sceneName.trim()) handleSaveScene();
+							}}
+							placeholder='Nombre'
+							value={sceneName}
+						/>
+						<Button
+							aria-label='Guardar escena actual'
+							disabled={!sceneName.trim()}
+							onClick={handleSaveScene}
+							size='icon'
+							title='Guardar fondo y movimiento actuales'
+							variant='outline'
+						>
+							<BookmarkPlus className='size-3.5' />
+						</Button>
+					</div>
+				</div>
+				{savedScenes.length > 0 ? (
+					<ul className='max-h-24 space-y-1 overflow-y-auto'>
+						{savedScenes.map((scene) => (
+							<li className='flex items-center gap-1.5' key={scene.id}>
+								<button
+									aria-label={`Aplicar escena ${scene.name}`}
+									className='flex h-8 min-w-0 flex-1 items-center gap-2 truncate rounded-md border border-border/70 bg-background/70 px-2 text-left text-xs hover:border-primary/50 hover:bg-primary/5'
+									onClick={() => handleApplyScene(scene)}
+									type='button'
+								>
+									<Play aria-hidden='true' className='size-3 shrink-0 text-primary' />
+									<span className='truncate'>{scene.name}</span>
+								</button>
+								<Button
+									aria-label={`Eliminar escena ${scene.name}`}
+									onClick={() => handleDeleteScene(scene.id)}
+									size='icon'
+									title={`Eliminar ${scene.name}`}
+									variant='ghost'
+								>
+									<Trash2 className='size-3.5' />
+								</Button>
+							</li>
+						))}
+					</ul>
+				) : (
+					<p className='text-[10px] text-muted-foreground'>
+						Guarda una escena para reutilizarla luego.
+					</p>
+				)}
+				{sceneSaveError && (
+					<p role='alert' className='text-[10px] text-destructive'>
+						No se pudo actualizar la biblioteca de escenas.
+					</p>
+				)}
+			</section>
 
 			{/* Pestañas de Modo */}
 			<div className='grid grid-cols-3 gap-1 rounded-xl border border-border/60 bg-muted/40 p-1 text-xs'>
