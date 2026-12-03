@@ -26,6 +26,7 @@ type LocalGenerator = {
 
 let generatorPromise: Promise<LocalGenerator> | null = null;
 let generatorModelId: string | null = null;
+let warmedModelId: string | null = null;
 let loadChain: Promise<void> = Promise.resolve();
 const controllers = new Map<number, AbortController>();
 const requestQueue: Array<Extract<RequestMessage, { type: 'generate' }>> = [];
@@ -86,20 +87,39 @@ async function loadGenerator(id: number, modelId: string): Promise<LocalGenerato
 	});
 	await previousLoad;
 	try {
-		if (generatorModelId === modelId && generatorPromise) return await generatorPromise;
-		generatorPromise = null;
-		generatorModelId = modelId;
-		const load = createGenerator(id, modelId);
-		generatorPromise = load;
-		try {
-			return await load;
-		} catch (error) {
-			if (generatorModelId === modelId && generatorPromise === load) {
-				generatorPromise = null;
-				generatorModelId = null;
+		let generator: LocalGenerator;
+		if (generatorModelId === modelId && generatorPromise) {
+			generator = await generatorPromise;
+		} else {
+			generatorPromise = null;
+			generatorModelId = modelId;
+			const load = createGenerator(id, modelId);
+			generatorPromise = load;
+			try {
+				generator = await load;
+			} catch (error) {
+				if (generatorModelId === modelId && generatorPromise === load) {
+					generatorPromise = null;
+					generatorModelId = null;
+				}
+				throw error;
 			}
-			throw error;
 		}
+
+		if (warmedModelId !== modelId) {
+			postStatus(id, 'Optimizando el modelo para la primera respuesta…');
+			try {
+				await generator([{ role: 'user', content: 'ok' }], {
+					max_new_tokens: 1,
+					do_sample: false,
+				});
+			} catch {
+				// La optimización es opcional; si falla, el primer mensaje intenta generar normalmente.
+				postStatus(id, 'Modelo cargado; se omitió la optimización inicial.');
+			}
+			warmedModelId = modelId;
+		}
+		return generator;
 	} finally {
 		resolveLoad?.();
 	}
