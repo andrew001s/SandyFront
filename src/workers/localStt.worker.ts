@@ -13,6 +13,7 @@ type LocalTranscriber = {
 
 let transcriberPromise: Promise<LocalTranscriber> | null = null;
 let activeDevice: 'webgpu' | 'wasm' | null = null;
+let transcriptionQueue: Promise<void> = Promise.resolve();
 
 const postStatus = (status: Status, detail?: string) =>
 	self.postMessage({ type: 'status', status, detail });
@@ -107,26 +108,28 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
 		}
 		return;
 	}
-	try {
-		const { audio, language } = request;
-		postStatus('loading', 'Preparando transcripción local…');
-		await loadTranscriber();
-		postStatus(
-			'transcribing',
-			activeDevice === 'webgpu' ? 'Transcribiendo con WebGPU…' : 'Transcribiendo en CPU…',
-		);
-		const result = await transcribeWithFallback(audio, language);
-		postStatus(
-			'ready',
-			activeDevice === 'webgpu' ? 'Whisper local · WebGPU' : 'Whisper local · CPU',
-		);
-		self.postMessage({ type: 'result', id, text: result.text });
-	} catch (error) {
-		postStatus('error', error instanceof Error ? error.message : 'Falló la transcripción local.');
-		self.postMessage({
-			type: 'result',
-			id,
-			error: error instanceof Error ? error.message : String(error),
-		});
-	}
+	transcriptionQueue = transcriptionQueue.then(async () => {
+		try {
+			const { audio, language } = request;
+			postStatus('loading', 'Preparando transcripción local…');
+			await loadTranscriber();
+			postStatus(
+				'transcribing',
+				activeDevice === 'webgpu' ? 'Transcribiendo con WebGPU…' : 'Transcribiendo en CPU…',
+			);
+			const result = await transcribeWithFallback(audio, language);
+			postStatus(
+				'ready',
+				activeDevice === 'webgpu' ? 'Whisper local · WebGPU' : 'Whisper local · CPU',
+			);
+			self.postMessage({ type: 'result', id, text: result.text });
+		} catch (error) {
+			postStatus('error', error instanceof Error ? error.message : 'Falló la transcripción local.');
+			self.postMessage({
+				type: 'result',
+				id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	});
 };
