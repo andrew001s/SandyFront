@@ -397,10 +397,12 @@ self.onmessage = (event: MessageEvent<RequestMessage>) => {
 		void Promise.all(
 			LOCAL_BROWSER_MODELS.map(async (model) => {
 				try {
-					const cached = await ModelRegistry.is_pipeline_cached('text-generation', model.id, {
+					const status = await ModelRegistry.is_pipeline_cached_files('text-generation', model.id, {
 						dtype: model.dtype,
 					});
-					return cached ? { cached: model.id } : null;
+					if (status.allCached) return { cached: model.id };
+					if (status.files.some((file) => file.cached)) return { partial: model.id };
+					return null;
 				} catch {
 					return { failed: model.id };
 				}
@@ -411,6 +413,9 @@ self.onmessage = (event: MessageEvent<RequestMessage>) => {
 				id: request.id,
 				cachedModelIds: results.flatMap((result) =>
 					result && 'cached' in result ? [result.cached] : [],
+				),
+				partialModelIds: results.flatMap((result) =>
+					result && 'partial' in result ? [result.partial] : [],
 				),
 				failedModelIds: results.flatMap((result) =>
 					result && 'failed' in result ? [result.failed] : [],

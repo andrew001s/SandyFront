@@ -113,6 +113,7 @@ export function AiProviderSection({
 	);
 	const [storageRefresh, setStorageRefresh] = useState(0);
 	const [cachedModelIds, setCachedModelIds] = useState<string[]>([]);
+	const [partialCacheModelIds, setPartialCacheModelIds] = useState<string[]>([]);
 	const [failedCacheModelIds, setFailedCacheModelIds] = useState<string[]>([]);
 	const [isCheckingModelCache, setIsCheckingModelCache] = useState(false);
 	const [cacheInventoryError, setCacheInventoryError] = useState('');
@@ -229,6 +230,7 @@ export function AiProviderSection({
 				.then((status) => {
 					if (!active) return;
 					setCachedModelIds(status.cachedModelIds);
+					setPartialCacheModelIds(status.partialModelIds);
 					setFailedCacheModelIds(status.failedModelIds);
 				})
 				.catch((error: unknown) => {
@@ -857,10 +859,12 @@ export function AiProviderSection({
 									</div>
 									{cacheInventoryError ? (
 										<output className='text-muted-foreground text-xs'>{cacheInventoryError}</output>
-									) : cachedModelIds.length > 0 ? (
+									) : cachedModelIds.length > 0 || partialCacheModelIds.length > 0 ? (
 										<div className='space-y-1.5'>
-											{LOCAL_BROWSER_MODELS.filter((model) =>
-												cachedModelIds.includes(model.id),
+											{LOCAL_BROWSER_MODELS.filter(
+												(model) =>
+													cachedModelIds.includes(model.id) ||
+													partialCacheModelIds.includes(model.id),
 											).map((model) => (
 												<div
 													key={model.id}
@@ -869,6 +873,9 @@ export function AiProviderSection({
 													<div className='min-w-0'>
 														<p className='truncate font-medium text-xs'>{model.name}</p>
 														<p className='text-[11px] text-muted-foreground'>
+															{partialCacheModelIds.includes(model.id)
+																? 'Descarga parcial · '
+																: 'Descarga completa · '}
 															~{model.download.replace(/^~/, '')}
 														</p>
 													</div>

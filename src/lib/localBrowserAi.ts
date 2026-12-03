@@ -10,6 +10,7 @@ export type LocalBrowserCacheClearResult = {
 
 export type LocalBrowserModelCacheStatus = {
 	cachedModelIds: string[];
+	partialModelIds: string[];
 	failedModelIds: string[];
 };
 
@@ -18,7 +19,13 @@ type StreamEvent =
 	| { type: 'done'; id: number }
 	| { type: 'prepared'; id: number; device: 'webgpu' | 'wasm' }
 	| { type: 'cancelled'; id: number; message: string }
-	| { type: 'cache-status'; id: number; cachedModelIds: string[]; failedModelIds: string[] }
+	| {
+			type: 'cache-status';
+			id: number;
+			cachedModelIds: string[];
+			partialModelIds: string[];
+			failedModelIds: string[];
+	  }
 	| {
 			type: 'cache-cleared';
 			id: number;
@@ -101,6 +108,7 @@ function getWorker(): Worker {
 					cacheInventories.delete(data.id);
 					cacheInventory.resolve({
 						cachedModelIds: data.cachedModelIds,
+						partialModelIds: data.partialModelIds,
 						failedModelIds: data.failedModelIds,
 					});
 				} else if (data.type === 'error') {
