@@ -7,8 +7,15 @@ type LocalBrowserResponseKind =
 	| 'moderation';
 
 const HISTORY_MARKER = '\nHistorial conversacion:';
+const RECENT_HISTORY_MARKER = '\nHistorial reciente: ';
 const IDENTITY_MARKER = '\n\nIdentidad de quien habla:';
+const LOCAL_PRIORITY_MARKER = '\n\nPrioridad para el modelo local:';
 const MAX_HISTORY_CHARS = 900;
+
+export type LocalBrowserChatMessage = {
+	role: 'system' | 'user' | 'assistant';
+	content: string;
+};
 
 function compactConversationHistory(history: string): string {
 	const entries = history
@@ -72,4 +79,43 @@ export function buildLocalBrowserPrompt(
 			' Para esta respuesta hablada, usa una o dos frases breves y naturales. Evita preguntas de relleno como «¿cómo te sientes?» salvo que te pregunten por emociones.';
 	}
 	return compactPrompt;
+}
+
+/** Puts remembered turns in chat roles instead of burying them in the system prompt. */
+export function buildLocalBrowserMessages(
+	systemPrompt: string,
+	message: string,
+): LocalBrowserChatMessage[] {
+	const historyStart = systemPrompt.lastIndexOf(RECENT_HISTORY_MARKER);
+	if (historyStart < 0) {
+		return [
+			{ role: 'system', content: systemPrompt },
+			{ role: 'user', content: message },
+		];
+	}
+
+	const historyContentStart = historyStart + RECENT_HISTORY_MARKER.length;
+	const suffixStarts = [
+		systemPrompt.indexOf(IDENTITY_MARKER, historyContentStart),
+		systemPrompt.indexOf(LOCAL_PRIORITY_MARKER, historyContentStart),
+	].filter((index) => index >= 0);
+	const historyEnd = suffixStarts.length ? Math.min(...suffixStarts) : systemPrompt.length;
+	const history = systemPrompt.slice(historyContentStart, historyEnd);
+	const systemContent =
+		`${systemPrompt.slice(0, historyStart)}${systemPrompt.slice(historyEnd)}`.trim();
+	const messages: LocalBrowserChatMessage[] = [{ role: 'system', content: systemContent }];
+
+	for (const entry of history
+		.split(/\n(?=(?:user|streamer|bot):)/i)
+		.map((item) => item.trim())
+		.filter(Boolean)) {
+		const speaker = entry.match(/^(user|streamer|bot):\s*/i);
+		if (!speaker) continue;
+		const content = entry.slice(speaker[0].length).trim();
+		if (!content) continue;
+		messages.push({ role: speaker[1].toLowerCase() === 'bot' ? 'assistant' : 'user', content });
+	}
+
+	messages.push({ role: 'user', content: message });
+	return messages;
 }

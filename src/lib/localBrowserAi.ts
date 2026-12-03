@@ -1,3 +1,4 @@
+import { buildLocalBrowserMessages } from '@/lib/localAiPrompt';
 import { getStoredLocalBrowserModel } from '@/lib/localBrowserModels';
 
 type StreamEvent =
@@ -147,10 +148,7 @@ export async function* streamLocalBrowserAi(
 		id,
 		modelId,
 		generationMode,
-		messages: [
-			{ role: 'system', content: systemPrompt },
-			{ role: 'user', content: message },
-		],
+		messages: buildLocalBrowserMessages(systemPrompt, message),
 	});
 
 	try {
