@@ -69,6 +69,11 @@ const PROVIDER_LABELS: Record<AiProvider, string> = {
 	local: 'Modelo local activo',
 };
 
+function formatStorageSize(bytes: number): string {
+	const gigabytes = bytes / 1024 ** 3;
+	return gigabytes >= 1 ? `${gigabytes.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
 export function AiProviderSection({
 	form,
 	geminiState,
@@ -100,6 +105,10 @@ export function AiProviderSection({
 	const [isClearingAllBrowserModels, setIsClearingAllBrowserModels] = useState(false);
 	const [clearAllModelsDialogOpen, setClearAllModelsDialogOpen] = useState(false);
 	const [modelCacheNotice, setModelCacheNotice] = useState('');
+	const [browserStorage, setBrowserStorage] = useState<{ quota: number; usage: number } | null>(
+		null,
+	);
+	const [storageRefresh, setStorageRefresh] = useState(0);
 	const modelTestController = useRef<AbortController | null>(null);
 	const localWebGpuSelected = form.ai_provider === 'local' && localAiMode === 'webgpu';
 	const selectedBrowserModel = getLocalBrowserModel(browserModelId);
@@ -148,11 +157,34 @@ export function AiProviderSection({
 		: isConfigured
 			? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
 			: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400';
+	const browserStorageAvailable = browserStorage
+		? Math.max(0, browserStorage.quota - browserStorage.usage)
+		: null;
+	const storageMayBeTight =
+		browserStorageAvailable !== null &&
+		browserStorageAvailable < selectedBrowserModel.estimatedDownloadBytes;
 
 	useEffect(() => {
 		setBrowserModelId(getStoredLocalBrowserModel());
 		setBrowserModelPreferenceReady(true);
 	}, []);
+
+	useEffect(() => {
+		let active = true;
+		if (typeof navigator !== 'undefined' && navigator.storage?.estimate) {
+			void navigator.storage
+				.estimate()
+				.then((estimate) => {
+					if (active && estimate.quota !== undefined && estimate.usage !== undefined) {
+						setBrowserStorage({ quota: estimate.quota, usage: estimate.usage });
+					}
+				})
+				.catch(() => undefined);
+		}
+		return () => {
+			active = false;
+		};
+	}, [storageRefresh]);
 
 	useEffect(() => () => modelTestController.current?.abort(), []);
 
@@ -247,6 +279,7 @@ export function AiProviderSection({
 		setModelCacheNotice('');
 		try {
 			const result = await clearLocalBrowserModelCache(browserModelId);
+			setStorageRefresh((value) => value + 1);
 			setLocalModelStatus('Descarga eliminada.');
 			setModelCacheNotice(
 				result.filesDeleted > 0
@@ -269,6 +302,7 @@ export function AiProviderSection({
 		setModelCacheNotice('');
 		try {
 			const result = await clearAllLocalBrowserModelCaches();
+			setStorageRefresh((value) => value + 1);
 			const removedSelectedModel = result.modelsCleared.includes(browserModelId);
 			if (removedSelectedModel) {
 				setLocalModelStatus('Descarga eliminada.');
@@ -533,6 +567,28 @@ export function AiProviderSection({
 										{browserModelId.includes('gemma') &&
 											' Gemma tiene condiciones de uso de Google.'}
 									</p>
+									{browserStorage && browserStorageAvailable !== null && (
+										<div
+											className={`rounded-lg border px-3 py-2 text-xs ${storageMayBeTight ? 'border-amber-500/30 bg-amber-500/5' : 'border-border/70 bg-background/50'}`}
+											aria-live='polite'
+										>
+											<p className='font-medium'>
+												Margen estimado para este sitio:{' '}
+												{formatStorageSize(browserStorageAvailable)}
+											</p>
+											<p className='mt-1 text-muted-foreground'>
+												Uso actual {formatStorageSize(browserStorage.usage)} de{' '}
+												{formatStorageSize(browserStorage.quota)} de cuota del navegador. La
+												descarga indicada es aproximada.
+											</p>
+											{storageMayBeTight && (
+												<p className='mt-1 text-amber-700 dark:text-amber-300'>
+													El margen podría ser insuficiente para este modelo. Puedes borrar
+													descargas anteriores.
+												</p>
+											)}
+										</div>
+									)}
 								</div>
 								{browserSupportsWebGpu ? (
 									<div className='space-y-2'>

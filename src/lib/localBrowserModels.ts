@@ -3,6 +3,7 @@ export type LocalBrowserModel = {
 	name: string;
 	description: string;
 	download: string;
+	estimatedDownloadBytes: number;
 	dtype: 'q4' | 'q4f16';
 	webGpuOnly?: boolean;
 	disableThinking?: boolean;
@@ -15,6 +16,7 @@ export const LOCAL_BROWSER_MODELS: LocalBrowserModel[] = [
 		name: 'Gemma 3 · 1B',
 		description: 'Mejor equilibrio para seguir instrucciones y mantener la personalidad.',
 		download: '~860 MB',
+		estimatedDownloadBytes: 860 * 1024 ** 2,
 		dtype: 'q4',
 	},
 	{
@@ -22,6 +24,7 @@ export const LOCAL_BROWSER_MODELS: LocalBrowserModel[] = [
 		name: 'Qwen 2.5 · 1.5B',
 		description: 'Más capacidad que los modelos compactos; descarga y uso de memoria mayores.',
 		download: '~1.8 GB',
+		estimatedDownloadBytes: 1.8 * 1024 ** 3,
 		dtype: 'q4',
 	},
 	{
@@ -29,6 +32,7 @@ export const LOCAL_BROWSER_MODELS: LocalBrowserModel[] = [
 		name: 'Llama 3.2 · 1B',
 		description: 'Alternativa multilingüe de 1B; requiere aceptar la licencia de Llama.',
 		download: '~1.1 GB',
+		estimatedDownloadBytes: 1.1 * 1024 ** 3,
 		dtype: 'q4f16',
 	},
 	{
@@ -36,6 +40,7 @@ export const LOCAL_BROWSER_MODELS: LocalBrowserModel[] = [
 		name: 'Phi 3.5 Mini · 3.8B',
 		description: 'La opción más capaz de la lista; descarga grande y requiere GPU compatible.',
 		download: '~2.3 GB',
+		estimatedDownloadBytes: 2.3 * 1024 ** 3,
 		dtype: 'q4f16',
 		webGpuOnly: true,
 	},
@@ -45,6 +50,7 @@ export const LOCAL_BROWSER_MODELS: LocalBrowserModel[] = [
 		description:
 			'Alternativa compacta de Qwen; requiere una descarga mayor de lo que su tamaño sugiere.',
 		download: '~900 MB',
+		estimatedDownloadBytes: 900 * 1024 ** 2,
 		dtype: 'q4',
 		disableThinking: true,
 	},
@@ -53,6 +59,7 @@ export const LOCAL_BROWSER_MODELS: LocalBrowserModel[] = [
 		name: 'Qwen 3 · 1.7B',
 		description: 'Más capacidad para seguir instrucciones; necesita más memoria que Gemma 1B.',
 		download: '~1.5 GB',
+		estimatedDownloadBytes: 1.5 * 1024 ** 3,
 		dtype: 'q4f16',
 		disableThinking: true,
 	},
@@ -61,6 +68,7 @@ export const LOCAL_BROWSER_MODELS: LocalBrowserModel[] = [
 		name: 'Qwen 2.5 · 0.5B',
 		description: 'La descarga más pequeña; respuestas más simples.',
 		download: '~790 MB',
+		estimatedDownloadBytes: 790 * 1024 ** 2,
 		dtype: 'q4',
 	},
 ];
