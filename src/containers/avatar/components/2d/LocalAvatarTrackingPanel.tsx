@@ -893,7 +893,7 @@ export function LocalAvatarTrackingPanel({
 							<span className='block font-medium'>Modo espejo</span>
 							<span className='text-muted-foreground'>
 								{target === 'vrm'
-									? 'Invierte cara, brazos y manos.'
+									? 'Invierte horizontalmente cara, brazos y manos.'
 									: 'En 2D invierte cara y mirada; el seguimiento corporal está disponible en VRM.'}
 							</span>
 						</span>

@@ -440,17 +440,29 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 						</span>
 						{isPlayingAudio && <span className='text-secondary text-xs'>Voz activa</span>}
 					</div>
-					<Button
-						variant='ghost'
-						size='sm'
-						onClick={copyOverlayUrl}
-						className='pointer-events-auto h-8 shrink-0 gap-1.5 bg-background/85 px-2 text-xs'
-						aria-label='Copiar enlace del overlay para OBS'
-					>
-						{copied ? <Check className='size-3.5' /> : <Copy className='size-3.5' />}
-						<span>Overlay OBS</span>
-					</Button>
-					<CaptionsOverlayButton />
+					<div className='pointer-events-auto flex shrink-0 items-center gap-1'>
+						<Button
+							variant='ghost'
+							size='sm'
+							disabled={isLoading}
+							onClick={() => fileInputRef.current?.click()}
+							className='h-8 shrink-0 gap-1.5 bg-background/85 px-2 text-xs'
+						>
+							<Upload className={`size-3.5 ${isLoading ? 'animate-pulse' : ''}`} />
+							<span>{isLoading ? 'Cargando…' : 'Cargar modelo'}</span>
+						</Button>
+						<Button
+							variant='ghost'
+							size='sm'
+							onClick={copyOverlayUrl}
+							className='h-8 shrink-0 gap-1.5 bg-background/85 px-2 text-xs'
+							aria-label='Copiar enlace del overlay para OBS'
+						>
+							{copied ? <Check className='size-3.5' /> : <Copy className='size-3.5' />}
+							<span>Overlay OBS</span>
+						</Button>
+						<CaptionsOverlayButton />
+					</div>
 				</div>
 			)}
 			{/* Escenario 3D Interactivo con Dock y Paneles Flotantes (VTube Studio / VNyan Style) */}
@@ -467,12 +479,12 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 				>
 					{/* Capa de Fondo (Presets / Color / Imagen) */}
 					{renderBackgroundLayer()}
-					<SpeechCaptionsLayer editable />
 					{/* Canvas WebGL Three.js a 60 FPS */}
 					<canvas
 						ref={canvasRef}
 						className='relative z-10 block h-full w-full cursor-grab active:cursor-grabbing'
 					/>
+					<SpeechCaptionsLayer editable />
 					{/* Dock Lateral Vertical (Estilo VTube Studio / VNyan) */}
 					<SupportWatermark dockVisible={isHudVisible} />
 					<LocalAvatarTrackingPanel
@@ -619,6 +631,7 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 						onChange={(e) => {
 							const file = e.target.files?.[0];
 							if (file) void handleFileUpload(file);
+							e.currentTarget.value = '';
 						}}
 					/>
 				</div>

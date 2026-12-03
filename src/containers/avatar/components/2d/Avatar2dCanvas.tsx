@@ -345,15 +345,17 @@ export function Avatar2dCanvas({
 								event.target.value = '';
 							}}
 						/>
-						<Button
-							variant='ghost'
-							size='sm'
-							onClick={() => modelFileInputRef.current?.click()}
-							className='h-8 shrink-0 gap-1.5 bg-background/85 px-2 text-xs'
-						>
-							<Upload className='size-3.5' />
-							<span>Cargar modelo</span>
-						</Button>
+						{currentMode === 'live2d' && (
+							<Button
+								variant='ghost'
+								size='sm'
+								onClick={() => modelFileInputRef.current?.click()}
+								className='h-8 shrink-0 gap-1.5 bg-background/85 px-2 text-xs'
+							>
+								<Upload className='size-3.5' />
+								<span>Cargar modelo</span>
+							</Button>
+						)}
 						<Button
 							variant='ghost'
 							size='sm'

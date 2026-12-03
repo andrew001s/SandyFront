@@ -126,7 +126,7 @@ export default function AvatarOverlayPage() {
 				className='relative z-10 block h-full w-full'
 				style={{ background: 'transparent' }}
 			/>
-			<SpeechCaptionsLayer />
+			<SpeechCaptionsLayer viewportFixed />
 			<SupportWatermark />
 		</main>
 	);

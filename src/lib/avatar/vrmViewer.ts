@@ -1428,7 +1428,11 @@ export class VrmViewer {
 					0.7,
 				),
 				THREE.MathUtils.clamp(frame.headRotation?.yaw ?? frame.angleX * 0.48, -0.85, 0.85),
-				THREE.MathUtils.clamp(frame.headRotation?.roll ?? frame.angleZ * 0.35, -0.65, 0.65),
+				THREE.MathUtils.clamp(
+					frame.headRotation ? -frame.headRotation.roll : -frame.angleZ * 0.35,
+					-0.65,
+					0.65,
+				),
 				'YXZ',
 			);
 			this.faceTrackingDelta.setFromEuler(this.faceTrackingEuler);

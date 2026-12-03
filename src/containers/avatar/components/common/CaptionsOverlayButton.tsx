@@ -10,6 +10,7 @@ import {
 } from '@/lib/speechCaptionManager';
 import { Captions, Move, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 export function CaptionsOverlayButton() {
 	const [open, setOpen] = useState(false);
@@ -23,7 +24,7 @@ export function CaptionsOverlayButton() {
 	};
 
 	return (
-		<div className='relative'>
+		<div className='pointer-events-auto relative'>
 			<Button
 				aria-expanded={open}
 				aria-label='Configurar subtítulos del overlay'
@@ -38,14 +39,12 @@ export function CaptionsOverlayButton() {
 			{open && (
 				<section
 					aria-label='Ajustes de subtítulos'
-					className='absolute top-full right-0 z-50 mt-2 w-[min(19rem,calc(100vw-2rem))] rounded-xl border border-border bg-card p-4 text-card-foreground shadow-xl'
+					className='absolute top-full right-0 z-50 mt-2 w-[min(16rem,calc(100vw-2rem))] rounded-xl border border-border bg-card p-2 text-card-foreground shadow-xl'
 				>
-					<div className='flex items-center justify-between gap-3 border-border border-b pb-3'>
+					<div className='flex items-center justify-between gap-2 border-border border-b pb-2'>
 						<div>
-							<h2 className='font-semibold text-sm'>Subtítulos del overlay</h2>
-							<p className='mt-0.5 text-muted-foreground text-xs'>
-								Se verán junto al avatar en OBS.
-							</p>
+							<h2 className='font-semibold text-sm'>Subtítulos</h2>
+							<p className='text-[11px] text-muted-foreground'>En el overlay del avatar</p>
 						</div>
 						<Switch
 							aria-label='Activar subtítulos'
@@ -53,11 +52,11 @@ export function CaptionsOverlayButton() {
 							onCheckedChange={(enabled) => update({ enabled })}
 						/>
 					</div>
-					<div className='mt-3 space-y-3'>
-						<div className='rounded-md border border-border p-2'>
-							<p className='mb-2 text-[11px] text-muted-foreground'>Vista previa</p>
+					<div className='mt-1.5 space-y-1.5'>
+						<div className='rounded border border-border p-1'>
+							<p className='mb-0.5 text-[9px] text-muted-foreground'>Vista previa</p>
 							<p
-								className='rounded-md px-2 py-1 text-center font-semibold leading-snug'
+								className='rounded px-1.5 py-1 text-center font-semibold leading-snug'
 								style={{
 									fontSize: Math.min(20, Math.max(13, settings.fontSize * 0.55)),
 									color: settings.textColor,
@@ -67,14 +66,14 @@ export function CaptionsOverlayButton() {
 								Así se verá el subtítulo
 							</p>
 						</div>
-						<label className='block text-xs'>
+						<label className='block text-[11px]'>
 							<span className='flex justify-between gap-3'>
 								<span>Tamaño del texto</span>
 								<span className='text-muted-foreground'>{settings.fontSize}px</span>
 							</span>
 							<input
 								aria-label='Tamaño del texto de subtítulos'
-								className='mt-2 block h-2 w-full cursor-pointer accent-primary'
+								className='mt-1.5 block h-1.5 w-full cursor-pointer accent-primary'
 								max={64}
 								min={16}
 								onChange={(event) => update({ fontSize: Number(event.target.value) })}
@@ -82,34 +81,36 @@ export function CaptionsOverlayButton() {
 								value={settings.fontSize}
 							/>
 						</label>
-						<label className='flex items-center justify-between gap-3 text-xs'>
-							<span>Color del texto</span>
-							<input
-								aria-label='Color del texto de subtítulos'
-								className='size-8 cursor-pointer rounded border border-border bg-transparent p-0.5'
-								onChange={(event) => update({ textColor: event.target.value })}
-								type='color'
-								value={settings.textColor}
-							/>
-						</label>
-						<label className='flex items-center justify-between gap-3 text-xs'>
-							<span>Fondo del texto</span>
-							<input
-								aria-label='Color del fondo de subtítulos'
-								className='size-8 cursor-pointer rounded border border-border bg-transparent p-0.5'
-								onChange={(event) => update({ backgroundColor: event.target.value })}
-								type='color'
-								value={settings.backgroundColor}
-							/>
-						</label>
-						<label className='block text-xs'>
+						<div className='grid grid-cols-2 gap-2'>
+							<label className='flex items-center justify-between gap-2 text-[11px]'>
+								<span>Texto</span>
+								<input
+									aria-label='Color del texto de subtítulos'
+									className='size-6 cursor-pointer rounded border border-border bg-transparent p-0.5'
+									onChange={(event) => update({ textColor: event.target.value })}
+									type='color'
+									value={settings.textColor}
+								/>
+							</label>
+							<label className='flex items-center justify-between gap-2 text-[11px]'>
+								<span>Fondo</span>
+								<input
+									aria-label='Color del fondo de subtítulos'
+									className='size-6 cursor-pointer rounded border border-border bg-transparent p-0.5'
+									onChange={(event) => update({ backgroundColor: event.target.value })}
+									type='color'
+									value={settings.backgroundColor}
+								/>
+							</label>
+						</div>
+						<label className='block text-[11px]'>
 							<span className='flex justify-between gap-3'>
 								<span>Opacidad del fondo</span>
 								<span className='text-muted-foreground'>{settings.backgroundOpacity}%</span>
 							</span>
 							<input
 								aria-label='Opacidad del fondo de subtítulos'
-								className='mt-2 block h-2 w-full cursor-pointer accent-primary'
+								className='mt-1.5 block h-1.5 w-full cursor-pointer accent-primary'
 								max={95}
 								min={0}
 								onChange={(event) => update({ backgroundOpacity: Number(event.target.value) })}
@@ -117,9 +118,9 @@ export function CaptionsOverlayButton() {
 								value={settings.backgroundOpacity}
 							/>
 						</label>
-						<div className='space-y-2 border-border border-t pt-3'>
-							<p className='text-muted-foreground text-xs'>
-								La muestra aparece sobre el avatar y puedes arrastrarla.
+						<div className='space-y-1 border-border border-t pt-1.5'>
+							<p className='text-[9px] text-muted-foreground'>
+								La muestra aparece sobre el avatar; arrástrala para ubicarla.
 							</p>
 							<div className='flex items-center justify-between gap-2'>
 								<Button
@@ -157,7 +158,13 @@ export function CaptionsOverlayButton() {
 	);
 }
 
-export function SpeechCaptionsLayer({ editable = false }: { editable?: boolean }) {
+export function SpeechCaptionsLayer({
+	editable = false,
+	viewportFixed = false,
+}: {
+	editable?: boolean;
+	viewportFixed?: boolean;
+}) {
 	const [state, setState] = useState<SpeechCaptionState>(() => speechCaptionManager.getState());
 	const { text, settings, previewing } = state;
 	const isEditing = editable && previewing;
@@ -175,11 +182,12 @@ export function SpeechCaptionsLayer({ editable = false }: { editable?: boolean }
 		speechCaptionManager.setSettings({ ...settings, x, y }, commit, commit);
 	};
 
-	return (
+	const layer = (
 		<div
 			aria-atomic='true'
 			aria-live='polite'
-			className='pointer-events-none absolute inset-0 z-40'
+			className={`pointer-events-none inset-0 ${viewportFixed ? 'fixed' : 'absolute'} z-50`}
+			style={viewportFixed ? { zIndex: 1000 } : undefined}
 		>
 			<p
 				className={`-translate-x-1/2 -translate-y-1/2 absolute max-w-[88%] whitespace-pre-wrap rounded-lg px-4 py-2 text-center font-semibold leading-snug [text-shadow:0_2px_3px_rgba(0,0,0,0.9)] ${isEditing ? 'pointer-events-auto cursor-grab touch-none active:cursor-grabbing' : ''}`}
@@ -243,4 +251,8 @@ export function SpeechCaptionsLayer({ editable = false }: { editable?: boolean }
 			</p>
 		</div>
 	);
+
+	// A portal escapes the WebGL canvas' stacking context in browser-source overlays.
+	if (viewportFixed && typeof document !== 'undefined') return createPortal(layer, document.body);
+	return layer;
 }
