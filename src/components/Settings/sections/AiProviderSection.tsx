@@ -746,6 +746,8 @@ export function AiProviderSection({
 											>
 												{model.name} · {model.download}
 												{model.webGpuOnly ? ' · requiere WebGPU' : ''}
+												{cachedModelIds.includes(model.id) ? ' · guardado' : ''}
+												{partialCacheModelIds.includes(model.id) ? ' · parcial' : ''}
 											</option>
 										))}
 									</select>
