@@ -103,7 +103,7 @@ export function AiProviderSection({
 	const [modelTestResponse, setModelTestResponse] = useState('');
 	const [modelTestError, setModelTestError] = useState('');
 	const [isTestingModel, setIsTestingModel] = useState(false);
-	const [isClearingBrowserModel, setIsClearingBrowserModel] = useState(false);
+	const [clearingBrowserModelId, setClearingBrowserModelId] = useState<string | null>(null);
 	const [isClearingAllBrowserModels, setIsClearingAllBrowserModels] = useState(false);
 	const [clearAllModelsDialogOpen, setClearAllModelsDialogOpen] = useState(false);
 	const [modelCacheNotice, setModelCacheNotice] = useState('');
@@ -115,6 +115,7 @@ export function AiProviderSection({
 	const [failedCacheModelIds, setFailedCacheModelIds] = useState<string[]>([]);
 	const [isCheckingModelCache, setIsCheckingModelCache] = useState(false);
 	const [cacheInventoryError, setCacheInventoryError] = useState('');
+	const isClearingBrowserModel = clearingBrowserModelId !== null;
 	const modelTestController = useRef<AbortController | null>(null);
 	const localWebGpuSelected = form.ai_provider === 'local' && localAiMode === 'webgpu';
 	const selectedBrowserModel = getLocalBrowserModel(browserModelId);
@@ -346,26 +347,29 @@ export function AiProviderSection({
 		}
 	};
 
-	const removeLocalBrowserModel = async () => {
-		if (isClearingBrowserModel || !localModelReady) return;
-		setIsClearingBrowserModel(true);
+	const removeLocalBrowserModel = async (modelId = browserModelId) => {
+		if (isClearingBrowserModel) return;
+		setClearingBrowserModelId(modelId);
 		setModelCacheNotice('');
 		try {
-			const result = await clearLocalBrowserModelCache(browserModelId);
+			const result = await clearLocalBrowserModelCache(modelId);
 			setStorageRefresh((value) => value + 1);
-			setLocalModelStatus('Descarga eliminada.');
+			if (modelId === browserModelId) {
+				setLocalModelStatus('Descarga eliminada.');
+				setModelTestResponse('');
+			}
+			const modelName = LOCAL_BROWSER_MODELS.find((model) => model.id === modelId)?.name ?? modelId;
 			setModelCacheNotice(
 				result.filesDeleted > 0
-					? `Se eliminaron ${result.filesDeleted} archivos del modelo. Se volverá a descargar cuando lo uses.`
-					: 'No había archivos de este modelo en la caché.',
+					? `Se eliminaron ${result.filesDeleted} archivos de ${modelName}. Se volverá a descargar cuando lo uses.`
+					: `No había archivos de ${modelName} en la caché.`,
 			);
-			setModelTestResponse('');
 		} catch (error) {
 			setModelCacheNotice(
 				error instanceof Error ? error.message : 'No se pudo eliminar la descarga del modelo.',
 			);
 		} finally {
-			setIsClearingBrowserModel(false);
+			setClearingBrowserModelId(null);
 		}
 	};
 
@@ -717,12 +721,14 @@ export function AiProviderSection({
 													disabled={isClearingBrowserModel || isTestingModel}
 													className='shrink-0'
 												>
-													{isClearingBrowserModel ? (
+													{clearingBrowserModelId === browserModelId ? (
 														<LoaderCircle className='size-4 animate-spin' />
 													) : (
 														<Trash2 className='size-4' />
 													)}
-													{isClearingBrowserModel ? 'Eliminando…' : 'Eliminar descarga'}
+													{clearingBrowserModelId === browserModelId
+														? 'Eliminando…'
+														: 'Eliminar descarga'}
 												</Button>
 											</div>
 										)}
@@ -819,13 +825,38 @@ export function AiProviderSection({
 									{cacheInventoryError ? (
 										<output className='text-muted-foreground text-xs'>{cacheInventoryError}</output>
 									) : cachedModelIds.length > 0 ? (
-										<div className='flex flex-wrap gap-1.5'>
+										<div className='space-y-1.5'>
 											{LOCAL_BROWSER_MODELS.filter((model) =>
 												cachedModelIds.includes(model.id),
 											).map((model) => (
-												<Badge key={model.id} variant='outline' className='text-xs'>
-													{model.name}
-												</Badge>
+												<div
+													key={model.id}
+													className='flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-background/50 px-2.5 py-1.5'
+												>
+													<div className='min-w-0'>
+														<p className='truncate font-medium text-xs'>{model.name}</p>
+														<p className='text-[11px] text-muted-foreground'>
+															~{model.download.replace(/^~/, '')}
+														</p>
+													</div>
+													<Button
+														type='button'
+														variant='ghost'
+														size='sm'
+														onClick={() => void removeLocalBrowserModel(model.id)}
+														disabled={
+															isClearingBrowserModel || isClearingAllBrowserModels || isTestingModel
+														}
+														aria-label={`Eliminar descarga de ${model.name}`}
+													>
+														{clearingBrowserModelId === model.id ? (
+															<LoaderCircle className='size-4 animate-spin' />
+														) : (
+															<Trash2 className='size-4' />
+														)}
+														<span className='sr-only'>Eliminar</span>
+													</Button>
+												</div>
 											))}
 										</div>
 									) : !isCheckingModelCache && failedCacheModelIds.length === 0 ? (

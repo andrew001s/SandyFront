@@ -46,6 +46,22 @@ function waitForQueueToIdle(): Promise<void> {
 
 const postStatus = (id: number, detail: string) => self.postMessage({ type: 'status', id, detail });
 
+function formatModelRuntimeError(error: unknown, modelId: string): string {
+	const message = error instanceof Error ? error.message : String(error);
+	if (
+		!/(out of memory|failed to allocate|allocation failed|not enough memory|memory limit)/i.test(
+			message,
+		)
+	) {
+		return message;
+	}
+	const currentModel = LOCAL_BROWSER_MODELS.find((model) => model.id === modelId);
+	const smallerModels = LOCAL_BROWSER_MODELS.filter((model) =>
+		['onnx-community/Qwen3-0.6B-ONNX', 'onnx-community/Qwen2.5-0.5B-Instruct'].includes(model.id),
+	).map((model) => model.name);
+	return `No alcanzó la memoria disponible para ${currentModel?.name ?? 'este modelo'}. Prueba un modelo más pequeño (${smallerModels.join(' o ')}) o cierra otras aplicaciones que usen la GPU.`;
+}
+
 function formatTransferSize(bytes: number): string {
 	const gigabytes = bytes / 1024 ** 3;
 	return gigabytes >= 1 ? `${gigabytes.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
@@ -138,8 +154,12 @@ async function createGenerator(
 			} catch (error) {
 				if (signal?.aborted) throw error;
 				if (model.webGpuOnly) {
+					const formattedError = formatModelRuntimeError(error, modelId);
+					const originalMessage = error instanceof Error ? error.message : String(error);
 					throw new Error(
-						'Este modelo requiere una GPU compatible con WebGPU y no pudo iniciarse.',
+						formattedError !== originalMessage
+							? formattedError
+							: 'Este modelo requiere una GPU compatible con WebGPU y no pudo iniciarse.',
 						{
 							cause: error,
 						},
@@ -202,7 +222,7 @@ async function loadGenerator(
 					generatorPromise = null;
 					generatorModelId = null;
 				}
-				throw error;
+				throw new Error(formatModelRuntimeError(error, modelId), { cause: error });
 			}
 		}
 
@@ -325,7 +345,7 @@ async function processQueue(): Promise<void> {
 				self.postMessage({
 					type: controller.signal.aborted ? 'done' : 'error',
 					id: request.id,
-					message: error instanceof Error ? error.message : String(error),
+					message: formatModelRuntimeError(error, request.modelId),
 				});
 			} finally {
 				controllers.delete(request.id);
