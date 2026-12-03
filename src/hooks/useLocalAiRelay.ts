@@ -106,6 +106,7 @@ export function useLocalAiRelay(): void {
 						undefined,
 						undefined,
 						getStoredLocalBrowserModel(),
+						kind === 'structured' || kind === 'moderation' ? 'strict' : 'chat',
 					)
 				: streamLocalCompletion(configRef.current, {
 						message,

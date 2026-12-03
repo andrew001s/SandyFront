@@ -4,8 +4,15 @@ import { LOCAL_BROWSER_MODELS } from '@/lib/localBrowserModels';
 import { TextStreamer, pipeline } from '@huggingface/transformers';
 
 type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
+type LocalBrowserGenerationMode = 'chat' | 'strict';
 type RequestMessage =
-	| { type: 'generate'; id: number; messages: ChatMessage[]; modelId: string }
+	| {
+			type: 'generate';
+			id: number;
+			messages: ChatMessage[];
+			modelId: string;
+			generationMode: LocalBrowserGenerationMode;
+	  }
 	| { type: 'prepare'; id: number; modelId: string }
 	| { type: 'abort'; id: number };
 type LocalGenerator = {
@@ -128,9 +135,16 @@ async function processQueue(): Promise<void> {
 					},
 				});
 				const result = await generator(request.messages, {
-					max_new_tokens: 96,
-					do_sample: false,
-					repetition_penalty: 1.1,
+					max_new_tokens: request.generationMode === 'strict' ? 112 : 144,
+					do_sample: request.generationMode !== 'strict',
+					...(request.generationMode === 'strict'
+						? { repetition_penalty: 1.05 }
+						: {
+								temperature: 0.68,
+								top_p: 0.9,
+								top_k: 40,
+								repetition_penalty: 1.08,
+							}),
 					streamer,
 					signal: controller.signal,
 				});

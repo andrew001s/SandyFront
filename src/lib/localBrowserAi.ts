@@ -7,6 +7,8 @@ type StreamEvent =
 	| { type: 'error'; id: number; message: string }
 	| { type: 'status'; id: number; detail: string };
 
+export type LocalBrowserGenerationMode = 'chat' | 'strict';
+
 type StreamQueue = {
 	id: number;
 	values: string[];
@@ -103,6 +105,7 @@ export async function* streamLocalBrowserAi(
 	signal?: AbortSignal,
 	onStatus?: (detail: string) => void,
 	modelId = getStoredLocalBrowserModel(),
+	generationMode: LocalBrowserGenerationMode = 'chat',
 ): AsyncGenerator<string> {
 	if (signal?.aborted) return;
 	const id = nextId++;
@@ -137,6 +140,7 @@ export async function* streamLocalBrowserAi(
 		type: 'generate',
 		id,
 		modelId,
+		generationMode,
 		messages: [
 			{ role: 'system', content: systemPrompt },
 			{ role: 'user', content: message },
