@@ -75,8 +75,15 @@ export function ServiceStartCard() {
 				setIsPreparingLocalAi(true);
 				setLocalAiStartupStatus('Preparando el modelo local…');
 				try {
-					await prepareLocalBrowserAi(setLocalAiStartupStatus, getStoredLocalBrowserModel());
-					setLocalAiStartupStatus('Modelo local listo.');
+					const runtime = await prepareLocalBrowserAi(
+						setLocalAiStartupStatus,
+						getStoredLocalBrowserModel(),
+					);
+					setLocalAiStartupStatus(
+						runtime.device === 'webgpu'
+							? 'Modelo local listo · WebGPU.'
+							: 'Modelo local listo · CPU/WASM.',
+					);
 				} catch (error) {
 					const detail = error instanceof Error ? error.message : String(error);
 					setLocalAiStartupStatus(`No se pudo cargar el modelo: ${detail.slice(0, 140)}`);
@@ -242,7 +249,7 @@ export function ServiceStartCard() {
 									)}
 									<p className='font-medium text-foreground text-xs'>
 										{localAiProgress === null
-											? 'Cargando IA local…'
+											? localAiStartupStatus || 'Cargando IA local…'
 											: `Descargando modelo local · ${localAiProgress}%`}
 									</p>
 								</div>

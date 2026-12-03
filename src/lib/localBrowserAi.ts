@@ -4,11 +4,12 @@ import { getStoredLocalBrowserModel } from '@/lib/localBrowserModels';
 type StreamEvent =
 	| { type: 'delta'; id: number; text: string }
 	| { type: 'done'; id: number }
-	| { type: 'prepared'; id: number }
+	| { type: 'prepared'; id: number; device: 'webgpu' | 'wasm' }
 	| { type: 'error'; id: number; message: string }
 	| { type: 'status'; id: number; detail: string };
 
 export type LocalBrowserGenerationMode = 'chat' | 'voice' | 'strict';
+export type LocalBrowserAiRuntime = { device: 'webgpu' | 'wasm' };
 
 type StreamQueue = {
 	id: number;
@@ -22,7 +23,7 @@ type StreamQueue = {
 
 type Preparation = {
 	onStatus?: (detail: string) => void;
-	resolve: () => void;
+	resolve: (runtime: LocalBrowserAiRuntime) => void;
 	reject: (error: Error) => void;
 };
 
@@ -30,7 +31,7 @@ let worker: Worker | null = null;
 let nextId = 1;
 const requests = new Map<number, StreamQueue>();
 const preparations = new Map<number, Preparation>();
-let preparationPromise: Promise<void> | null = null;
+let preparationPromise: Promise<LocalBrowserAiRuntime> | null = null;
 let preparationModelId: string | null = null;
 
 function getWorker(): Worker {
@@ -47,7 +48,7 @@ function getWorker(): Worker {
 			if (data.type === 'status') preparation.onStatus?.(data.detail);
 			if (data.type === 'prepared') {
 				preparations.delete(data.id);
-				preparation.resolve();
+				preparation.resolve({ device: data.device });
 			}
 			if (data.type === 'error') {
 				preparations.delete(data.id);
@@ -81,12 +82,12 @@ function getWorker(): Worker {
 export function prepareLocalBrowserAi(
 	onStatus?: (detail: string) => void,
 	modelId = getStoredLocalBrowserModel(),
-): Promise<void> {
+): Promise<LocalBrowserAiRuntime> {
 	if (preparationPromise && preparationModelId === modelId) return preparationPromise;
 	const id = nextId++;
 	const activeWorker = getWorker();
 	preparationModelId = modelId;
-	const promise = new Promise<void>((resolve, reject) => {
+	const promise = new Promise<LocalBrowserAiRuntime>((resolve, reject) => {
 		preparations.set(id, { onStatus, resolve, reject });
 		activeWorker.postMessage({ type: 'prepare', id, modelId });
 	}).catch((error: unknown) => {

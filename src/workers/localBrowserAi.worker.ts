@@ -27,6 +27,7 @@ type LocalGenerator = {
 let generatorPromise: Promise<LocalGenerator> | null = null;
 let generatorModelId: string | null = null;
 let warmedModelId: string | null = null;
+const runtimeDeviceByModel = new Map<string, 'webgpu' | 'wasm'>();
 let loadChain: Promise<void> = Promise.resolve();
 const controllers = new Map<number, AbortController>();
 const requestQueue: Array<Extract<RequestMessage, { type: 'generate' }>> = [];
@@ -37,6 +38,7 @@ const postStatus = (id: number, detail: string) => self.postMessage({ type: 'sta
 async function createGenerator(id: number, modelId: string): Promise<LocalGenerator> {
 	const model = LOCAL_BROWSER_MODELS.find((candidate) => candidate.id === modelId);
 	if (!model) throw new Error('El modelo de navegador seleccionado no está disponible.');
+	runtimeDeviceByModel.delete(modelId);
 	postStatus(id, 'Preparando el modelo local…');
 	const progress = {
 		progress_callback: (info: { status?: string; progress?: number }) => {
@@ -56,6 +58,7 @@ async function createGenerator(id: number, modelId: string): Promise<LocalGenera
 				device: 'webgpu',
 				dtype: model.dtype,
 			});
+			runtimeDeviceByModel.set(modelId, 'webgpu');
 			return instance as unknown as LocalGenerator;
 		} catch (error) {
 			if (model.webGpuOnly) {
@@ -76,6 +79,7 @@ async function createGenerator(id: number, modelId: string): Promise<LocalGenera
 		device: 'wasm',
 		dtype: model.dtype,
 	});
+	runtimeDeviceByModel.set(modelId, 'wasm');
 	return instance as unknown as LocalGenerator;
 }
 
@@ -220,7 +224,13 @@ self.onmessage = (event: MessageEvent<RequestMessage>) => {
 	}
 	if (request.type === 'prepare') {
 		void loadGenerator(request.id, request.modelId)
-			.then(() => self.postMessage({ type: 'prepared', id: request.id }))
+			.then(() =>
+				self.postMessage({
+					type: 'prepared',
+					id: request.id,
+					device: runtimeDeviceByModel.get(request.modelId) ?? 'wasm',
+				}),
+			)
 			.catch((error) =>
 				self.postMessage({
 					type: 'error',

@@ -88,7 +88,7 @@ export function AiProviderSection({
 	const localModelProgress = localModelProgressMatch ? Number(localModelProgressMatch[1]) : null;
 	const localModelReady = /Modelo local listo/i.test(localModelStatus);
 	const localModelError = /No se pudo preparar el modelo:/i.test(localModelStatus);
-	const localModelFallback = /WebGPU no pudo iniciar/i.test(localModelStatus);
+	const localModelFallback = /WebGPU no pudo iniciar|CPU\/WASM/i.test(localModelStatus);
 	const localModelDownloading = /Descargando modelo local/i.test(localModelStatus);
 	const localModelErrorDetail = localModelError
 		? localModelStatus.replace(/^No se pudo preparar el modelo:\s*/i, '')
@@ -141,8 +141,11 @@ export function AiProviderSection({
 		void prepareLocalBrowserAi((detail) => {
 			if (active) setLocalModelStatus(detail);
 		}, browserModelId)
-			.then(() => {
-				if (active) setLocalModelStatus('Modelo local listo.');
+			.then(({ device }) => {
+				if (active)
+					setLocalModelStatus(
+						device === 'webgpu' ? 'Modelo local listo · WebGPU.' : 'Modelo local listo · CPU/WASM.',
+					);
 			})
 			.catch((error: unknown) => {
 				if (!active) return;
@@ -162,7 +165,9 @@ export function AiProviderSection({
 	]);
 
 	const statusDescription = localModelReady
-		? 'Descarga guardada en este navegador. Sandy ya puede responder sin volver a descargarlo.'
+		? localModelFallback
+			? 'El modelo está guardado y funciona en este dispositivo con CPU/WASM. WebGPU no pudo iniciarse; la inferencia sigue siendo local, aunque puede tardar más.'
+			: 'Descarga guardada en este navegador y acelerada con WebGPU. Sandy ya puede responder sin volver a descargarlo.'
 		: localModelError
 			? `${localModelErrorDetail} Revisa tu conexión e inténtalo de nuevo.`
 			: localModelFallback
@@ -204,7 +209,9 @@ export function AiProviderSection({
 		}
 	};
 	const statusTitle = localModelReady
-		? 'Modelo descargado y listo'
+		? localModelFallback
+			? 'Modelo listo en CPU/WASM'
+			: 'Modelo listo con WebGPU'
 		: localModelError
 			? 'No se pudo descargar el modelo'
 			: localModelDownloading
