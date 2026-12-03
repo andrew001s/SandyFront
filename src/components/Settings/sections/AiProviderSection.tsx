@@ -90,6 +90,8 @@ export function AiProviderSection({
 	const localModelError = /No se pudo preparar el modelo:/i.test(localModelStatus);
 	const localModelFallback = /WebGPU no pudo iniciar|CPU\/WASM/i.test(localModelStatus);
 	const localModelDownloading = /Descargando modelo local/i.test(localModelStatus);
+	const localModelOptimizing = /Optimizando el modelo/i.test(localModelStatus);
+	const localModelPreparing = /Preparando el modelo local/i.test(localModelStatus);
 	const localModelErrorDetail = localModelError
 		? localModelStatus.replace(/^No se pudo preparar el modelo:\s*/i, '')
 		: '';
@@ -107,9 +109,11 @@ export function AiProviderSection({
 				? 'Revisar'
 				: !browserSupportsWebGpu
 					? 'No compatible'
-					: localModelStatus
+					: localModelDownloading
 						? 'Descargando'
-						: 'Preparando'
+						: localModelOptimizing
+							? 'Optimizando'
+							: 'Preparando'
 		: isConfigured
 			? 'Listo'
 			: 'Pendiente';
@@ -170,9 +174,13 @@ export function AiProviderSection({
 			: 'Descarga guardada en este navegador y acelerada con WebGPU. Sandy ya puede responder sin volver a descargarlo.'
 		: localModelError
 			? `${localModelErrorDetail} Revisa tu conexión e inténtalo de nuevo.`
-			: localModelFallback
-				? 'La aceleración gráfica no inició; estamos probando el procesamiento local compatible.'
-				: 'La primera descarga puede tardar. Espera a que termine; después el modelo quedará guardado en este navegador.';
+			: localModelOptimizing
+				? 'La descarga terminó. Se está preparando el motor para reducir la espera de la primera respuesta.'
+				: localModelFallback
+					? 'La aceleración gráfica no inició; estamos probando el procesamiento local compatible.'
+					: localModelPreparing
+						? 'Cargando el modelo guardado en este navegador y preparando el motor local.'
+						: 'La primera descarga puede tardar. Espera a que termine; después el modelo quedará guardado en este navegador.';
 
 	const runLocalModelPreview = async () => {
 		const message = modelTestPrompt.trim();
@@ -216,9 +224,13 @@ export function AiProviderSection({
 			? 'No se pudo descargar el modelo'
 			: localModelDownloading
 				? `Descargando el modelo de respuesta${localModelProgress === null ? '' : ` · ${localModelProgress}%`}`
-				: localModelFallback
-					? 'Preparando una alternativa compatible'
-					: 'Preparando la descarga inicial';
+				: localModelOptimizing
+					? 'Optimizando para la primera respuesta'
+					: localModelFallback
+						? 'Preparando una alternativa compatible'
+						: localModelPreparing
+							? 'Cargando el modelo local'
+							: 'Preparando el modelo local';
 	const modelStatusCard = localWebGpuSelected && browserSupportsWebGpu && (
 		<div
 			className={`rounded-xl border p-3 ${localModelError ? 'border-destructive/30 bg-destructive/5' : localModelReady ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-primary/25 bg-primary/5'}`}
