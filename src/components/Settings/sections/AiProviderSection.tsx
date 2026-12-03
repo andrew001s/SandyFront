@@ -102,6 +102,7 @@ export function AiProviderSection({
 	);
 	const [modelTestResponse, setModelTestResponse] = useState('');
 	const [modelTestError, setModelTestError] = useState('');
+	const [modelTestNotice, setModelTestNotice] = useState('');
 	const [isTestingModel, setIsTestingModel] = useState(false);
 	const [clearingBrowserModelId, setClearingBrowserModelId] = useState<string | null>(null);
 	const [isClearingAllBrowserModels, setIsClearingAllBrowserModels] = useState(false);
@@ -347,6 +348,7 @@ export function AiProviderSection({
 		setModelCacheNotice('');
 		setModelTestResponse('');
 		setModelTestError('');
+		setModelTestNotice('');
 	};
 
 	const requestPersistentBrowserStorage = async () => {
@@ -381,6 +383,7 @@ export function AiProviderSection({
 		modelTestController.current = controller;
 		setIsTestingModel(true);
 		setModelTestError('');
+		setModelTestNotice('');
 		setModelTestResponse('');
 		try {
 			const context = await fetchLocalAiContext(controller.signal);
@@ -924,7 +927,7 @@ export function AiProviderSection({
 															onClick={() => {
 																modelTestController.current?.abort();
 																setModelTestResponse('');
-																setModelTestError('Prueba detenida.');
+																setModelTestNotice('Prueba detenida.');
 															}}
 														>
 															Detener
@@ -943,6 +946,11 @@ export function AiProviderSection({
 													<p className='text-destructive text-xs' role='alert'>
 														{modelTestError}
 													</p>
+												)}
+												{modelTestNotice && (
+													<output className='text-muted-foreground text-xs'>
+														{modelTestNotice}
+													</output>
 												)}
 											</div>
 										)}
