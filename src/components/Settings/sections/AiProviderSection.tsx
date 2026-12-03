@@ -424,14 +424,14 @@ export function AiProviderSection({
 							{localModelTransferDetail}
 						</p>
 					)}
-					{localModelError && (
+					{(localModelError || localModelCancelled) && (
 						<Button
 							type='button'
 							variant='link'
 							onClick={() => setLocalModelRetry((retry) => retry + 1)}
 							className='mt-1 h-auto p-0 font-medium text-xs'
 						>
-							Reintentar descarga
+							{localModelCancelled ? 'Continuar descarga' : 'Reintentar descarga'}
 						</Button>
 					)}
 					{(localModelDownloading ||
