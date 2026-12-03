@@ -18,6 +18,7 @@ export type SettingsFormState = {
 	chunk_size: number;
 	chat_trigger_mode: ChatTriggerMode;
 	chat_command: string;
+	conversation_memory_enabled: boolean;
 };
 
 /**

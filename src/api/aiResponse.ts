@@ -13,6 +13,7 @@ export type AiStreamRequest = {
 	message: string;
 	local?: LocalAiConfig;
 	signal?: AbortSignal;
+	source?: 'microphone' | 'chat';
 	onReaction?: (decision: AvatarReactionDecision) => void;
 };
 
@@ -47,13 +48,16 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 
 		// Mismo paso que el backend hace con Gemini y OpenRouter: decidir si el
 		// creador está pidiendo cambiar algo del canal en vez de charlando.
-		const intencion = await classifyLocalMessage(
-			request.local,
-			request.message,
-			contexto?.prompts.assist ?? '',
-			request.signal,
-			observability,
-		);
+		const intencion =
+			request.source === 'microphone'
+				? { type: 'interaccion' as const }
+				: await classifyLocalMessage(
+						request.local,
+						request.message,
+						contexto?.prompts.assist ?? '',
+						request.signal,
+						observability,
+					);
 
 		if (intencion.type === 'orden') {
 			// Si la orden no se aplica, el error sube: es preferible a que la
@@ -74,5 +78,5 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 		return;
 	}
 
-	yield* streamResponseGemini(request.message, request.signal, request.onReaction);
+	yield* streamResponseGemini(request.message, request.signal, request.onReaction, request.source);
 }

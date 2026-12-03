@@ -74,6 +74,7 @@ export function Avatar2dCanvas({
 	const [isFullscreen, setIsFullscreen] = useState(false);
 	const [isHudVisible, setIsHudVisible] = useState(true);
 	const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+	const [isSpeechActive, setIsSpeechActive] = useState(false);
 	const [copied, setCopied] = useState(false);
 	const [bgState, setBgState] = useState<VrmBackgroundState>(DEFAULT_VRM_BACKGROUND_STATE);
 	const [isDragging, setIsDragging] = useState(false);
@@ -92,6 +93,7 @@ export function Avatar2dCanvas({
 		const unsubAudio = AudioQueueManager.getInstance().subscribe((playing) => {
 			setIsPlayingAudio(playing);
 		});
+		const unsubSpeech = AudioQueueManager.getInstance().subscribeSpeechState(setIsSpeechActive);
 		const handleFullscreenChange = () => {
 			setIsFullscreen(Boolean(document.fullscreenElement));
 		};
@@ -99,6 +101,7 @@ export function Avatar2dCanvas({
 		return () => {
 			unsubState();
 			unsubAudio();
+			unsubSpeech();
 			document.removeEventListener('fullscreenchange', handleFullscreenChange);
 		};
 	}, []);
@@ -420,6 +423,8 @@ export function Avatar2dCanvas({
 						activeTool={activeTool}
 						onToggleTool={(tool) => setActiveTool(tool)}
 						isPlayingAudio={isPlayingAudio}
+						isSpeechActive={isSpeechActive}
+						onStopSpeech={() => AudioQueueManager.getInstance().clearQueue()}
 						isFullscreen={isFullscreen}
 						onToggleFullscreen={handleToggleFullscreen}
 						isHudVisible={isHudVisible}

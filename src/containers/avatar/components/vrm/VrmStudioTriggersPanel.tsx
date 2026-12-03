@@ -96,6 +96,11 @@ export function VrmStudioTriggersPanel({
 		onChange(next);
 	};
 
+	const addQuickRule = (trigger: VrmTriggerName, action: VrmTriggerAction) => {
+		const base = addVrmTriggerRule();
+		update([...rules, { ...base, trigger, contains: '', action }]);
+	};
+
 	const updateRule = (id: string, patch: Partial<VrmTriggerRule>) => {
 		update(rules.map((rule) => (rule.id === id ? { ...rule, ...patch } : rule)));
 	};
@@ -920,6 +925,57 @@ export function VrmStudioTriggersPanel({
 				>
 					<Plus className='mr-1 size-3.5' /> Añadir regla
 				</Button>
+				<div className='space-y-1.5 border-border/60 border-t pt-2'>
+					<p className='font-medium text-[10px] text-muted-foreground'>Plantillas rápidas</p>
+					<div className='grid grid-cols-3 gap-1.5'>
+						<Button
+							className='h-auto min-h-9 px-1.5 py-1 text-[10px] leading-tight'
+							disabled={loading || error}
+							onClick={() =>
+								addQuickRule('follow', {
+									type: 'expression',
+									expression: 'happy',
+									durationSeconds: 4,
+								})
+							}
+							size='sm'
+							variant='outline'
+						>
+							Follow feliz
+						</Button>
+						<Button
+							className='h-auto min-h-9 px-1.5 py-1 text-[10px] leading-tight'
+							disabled={loading || error}
+							onClick={() =>
+								addQuickRule('subscribe', {
+									type: 'throw_object',
+									kind: 'heart',
+									strength: 1,
+								})
+							}
+							size='sm'
+							variant='outline'
+						>
+							Sub corazón
+						</Button>
+						<Button
+							className='h-auto min-h-9 px-1.5 py-1 text-[10px] leading-tight'
+							disabled={loading || error}
+							onClick={() =>
+								addQuickRule('raid', {
+									type: 'throw_object',
+									kind: 'random',
+									strength: 1,
+								})
+							}
+							size='sm'
+							variant='outline'
+						>
+							Raid sorpresa
+						</Button>
+					</div>
+					<p className='text-[10px] text-muted-foreground'>Puedes modificar o borrar cada regla.</p>
+				</div>
 			</section>
 			<Dialog
 				open={rewardDialogRuleId !== null}

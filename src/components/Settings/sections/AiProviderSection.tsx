@@ -1,3 +1,4 @@
+import { ConversationMemoryControls } from '@/components/Settings/ConversationMemoryControls';
 import { SettingsSectionCard } from '@/components/Settings/SettingsSectionCard';
 import { DEFAULT_CHAT_COMMAND } from '@/components/Settings/settings.constants';
 import type { ChatTriggerMode, SettingsFormState } from '@/components/Settings/settings.types';
@@ -5,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { AiProvider } from '@/lib/ai-provider';
 import { Bot, Layers, Terminal } from 'lucide-react';
@@ -20,6 +22,7 @@ type AiProviderSectionProps = {
 	updateChunkSize: (value: string) => void;
 	updateChatTriggerMode: (value: ChatTriggerMode) => void;
 	updateChatCommand: (value: string) => void;
+	updateConversationMemoryEnabled: (enabled: boolean) => void;
 };
 
 const PROVIDER_LABELS: Record<AiProvider, string> = {
@@ -39,6 +42,7 @@ export function AiProviderSection({
 	updateChunkSize,
 	updateChatTriggerMode,
 	updateChatCommand,
+	updateConversationMemoryEnabled,
 }: AiProviderSectionProps) {
 	const previewCommand = form.chat_command || DEFAULT_CHAT_COMMAND;
 	const isConfigured =
@@ -241,6 +245,25 @@ export function AiProviderSection({
 						</div>
 					</TabsContent>
 				</Tabs>
+			</div>
+
+			<div className='space-y-3 rounded-xl border border-border/70 bg-background/50 p-3.5'>
+				<div className='flex items-center justify-between gap-4'>
+					<div className='space-y-1'>
+						<p className='font-medium text-sm'>Memoria temporal de conversación</p>
+						<p className='max-w-2xl text-muted-foreground text-xs leading-relaxed'>
+							Mantiene los últimos turnos para que Sandy siga el hilo. Se incluyen en las
+							solicitudes al proveedor de IA seleccionado; no se guardan en la base de datos y se
+							borran al reiniciar.
+						</p>
+					</div>
+					<Switch
+						aria-label='Activar memoria temporal de conversación'
+						checked={form.conversation_memory_enabled}
+						onCheckedChange={updateConversationMemoryEnabled}
+					/>
+				</div>
+				<ConversationMemoryControls />
 			</div>
 
 			<div className='flex flex-wrap gap-2 pt-1'>

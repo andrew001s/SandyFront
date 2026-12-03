@@ -110,7 +110,15 @@ export async function speakTextStream(
 	const localConfig = local ?? getStoredLocalTtsConfig();
 	const chunker = createSentenceChunker();
 	const queue = AudioQueueManager.getInstance();
-	queue.beginSpeechSession();
+	const sessionSignal = queue.beginSpeechSession();
+	const sessionController = new AbortController();
+	const abortSession = () => sessionController.abort();
+	if (signal?.aborted || sessionSignal.aborted) abortSession();
+	else {
+		signal?.addEventListener('abort', abortSession, { once: true });
+		sessionSignal.addEventListener('abort', abortSession, { once: true });
+	}
+	const pipelineSignal = sessionController.signal;
 	const limit = createLimiter(concurrency);
 
 	let fullText = '';
@@ -126,16 +134,16 @@ export async function speakTextStream(
 		try {
 			switch (effectiveProvider) {
 				case 'edge_tts':
-					return await getVoiceEdge(cleaned, edgeConfig, { signal });
+					return await getVoiceEdge(cleaned, edgeConfig, { signal: pipelineSignal });
 				case 'local_tts':
-					return await getVoiceLocal(cleaned, localConfig, { signal });
+					return await getVoiceLocal(cleaned, localConfig, { signal: pipelineSignal });
 				case 'fish_audio':
 					if (!fish?.apiKey || !fish?.voiceId) {
 						throw new Error('Faltan las credenciales de Fish Audio');
 					}
-					return await getVoiceSandy(cleaned, fish, { latency: 'low', signal });
+					return await getVoiceSandy(cleaned, fish, { latency: 'low', signal: pipelineSignal });
 				default:
-					return await getVoiceEdge(cleaned, edgeConfig, { signal });
+					return await getVoiceEdge(cleaned, edgeConfig, { signal: pipelineSignal });
 			}
 		} finally {
 			try {
@@ -154,15 +162,15 @@ export async function speakTextStream(
 		onSegment?.(segment);
 
 		const synthesis = limit(() => synthesizeAudio(segment)).catch((error) => {
-			onSegmentError?.(segment, error);
+			if (!pipelineSignal.aborted) onSegmentError?.(segment, error);
 			return null;
 		});
 
 		chain = chain.then(async () => {
-			if (signal?.aborted) return;
+			if (pipelineSignal.aborted) return;
 			const blob = await synthesis;
-			if (blob && blob.size > 0 && !signal?.aborted) {
-				await queue.addToQueue(blob, cleanSegmentForSpeech(segment));
+			if (blob && blob.size > 0 && !pipelineSignal.aborted) {
+				await queue.addToQueue(blob, cleanSegmentForSpeech(segment), sessionSignal);
 			}
 		});
 	};
@@ -170,7 +178,7 @@ export async function speakTextStream(
 	const llmStartedAt = performance.now();
 	try {
 		for await (const delta of stream) {
-			if (signal?.aborted) break;
+			if (pipelineSignal.aborted) break;
 			fullText += delta;
 			for (const segment of chunker.push(delta)) {
 				enqueueSegment(segment);
@@ -178,7 +186,7 @@ export async function speakTextStream(
 		}
 
 		const tail = chunker.flush();
-		if (tail && !signal?.aborted) {
+		if (tail && !pipelineSignal.aborted) {
 			enqueueSegment(tail);
 		}
 		onTextComplete?.(fullText, performance.now() - llmStartedAt);
@@ -189,7 +197,9 @@ export async function speakTextStream(
 		}
 		return fullText;
 	} finally {
-		queue.endSpeechSession();
+		signal?.removeEventListener('abort', abortSession);
+		sessionSignal.removeEventListener('abort', abortSession);
+		queue.endSpeechSession(sessionSignal);
 	}
 }
 

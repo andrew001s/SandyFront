@@ -1,6 +1,9 @@
 import { backendClient } from '@/api/backendClient';
 import type { AiProvider } from '@/lib/ai-provider';
+import type { SavedVrmIdlePreset } from '@/lib/avatar/vrmIdle';
+import type { SavedVrmScene } from '@/lib/avatar/vrmScenes';
 import type { VrmTriggerRule } from '@/lib/avatar/vrmTriggerGraph';
+import type { SavedCharacterProfile } from '@/lib/character-profiles';
 import type { FeatureFlags } from '@/lib/feature-flags';
 import type { PersonaProfile } from '@/lib/persona-profile';
 
@@ -30,6 +33,9 @@ export type SettingsPayload = {
 	fish_audio_key?: string;
 	voice_id?: string;
 	persona_profile?: PersonaProfile;
+	character_profiles?: SavedCharacterProfile[];
+	vrm_idle_presets?: SavedVrmIdlePreset[];
+	vrm_scenes?: SavedVrmScene[];
 	feature_flags?: FeatureFlags;
 	custom_banned_words?: string[];
 	custom_banned_symbols?: string[];
@@ -38,6 +44,7 @@ export type SettingsPayload = {
 	chat_trigger_mode?: 'batch' | 'command';
 	chat_command?: string;
 	onboarding_completed?: boolean;
+	conversation_memory_enabled?: boolean;
 	vrm_trigger_rules?: VrmTriggerRule[];
 	expression_hotkeys?: Record<string, string>;
 	expression_intensities?: Record<string, number>;

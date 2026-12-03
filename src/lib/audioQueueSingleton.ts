@@ -16,12 +16,13 @@ export class AudioQueueManager {
 	private static instance: AudioQueueManager;
 	private queue: { blob: Blob; url: string; caption?: string }[] = [];
 	private isPlaying = false;
+	private playbackGeneration = 0;
 	private audioElement: HTMLAudioElement | null = null;
 	private mirrorAudioElement: HTMLAudioElement | null = null;
 	private primarySinkId = '';
 	private mirrorSinkId = '';
 	private callbacks: Set<(isPlaying: boolean) => void> = new Set();
-	private speechSessions = 0;
+	private speechSessions = new Set<AbortController>();
 	private speechStateCallbacks = new Set<(active: boolean) => void>();
 	private playbackErrorCallbacks = new Set<(error: unknown) => void>();
 	/** Manejador de Lip Sync con soporte de preparación sin retraso y reloj de alta resolución. */
@@ -184,18 +185,22 @@ export class AudioQueueManager {
 		this.lipSyncHandler = handler;
 	}
 
-	beginSpeechSession(): void {
-		this.speechSessions++;
+	beginSpeechSession(): AbortSignal {
+		const controller = new AbortController();
+		this.speechSessions.add(controller);
 		this.notifySpeechStateChange();
+		return controller.signal;
 	}
 
-	endSpeechSession(): void {
-		this.speechSessions = Math.max(0, this.speechSessions - 1);
+	endSpeechSession(signal: AbortSignal): void {
+		for (const controller of this.speechSessions) {
+			if (controller.signal === signal) this.speechSessions.delete(controller);
+		}
 		this.notifySpeechStateChange();
 	}
 
 	isSpeechActive(): boolean {
-		return this.speechSessions > 0 || this.isPlaying || this.queue.length > 0;
+		return this.speechSessions.size > 0 || this.isPlaying || this.queue.length > 0;
 	}
 
 	subscribeSpeechState(callback: (active: boolean) => void): () => void {
@@ -230,7 +235,8 @@ export class AudioQueueManager {
 		}
 	}
 
-	async addToQueue(audioBlob: Blob, caption?: string) {
+	async addToQueue(audioBlob: Blob, caption?: string, sessionSignal?: AbortSignal) {
+		if (sessionSignal?.aborted) return;
 		const audioUrl = URL.createObjectURL(audioBlob);
 		this.queue.push({ blob: audioBlob, url: audioUrl, caption });
 		if (!this.isPlaying) {
@@ -240,6 +246,7 @@ export class AudioQueueManager {
 
 	private async playNext() {
 		if (this.queue.length > 0 && !this.isPlaying && this.audioElement) {
+			const generation = this.playbackGeneration;
 			this.isPlaying = true;
 			this.notifyStateChange();
 			const nextAudio = this.queue.shift();
@@ -259,6 +266,10 @@ export class AudioQueueManager {
 					} catch {
 						// Continuar con reproducción si la preparación falla
 					}
+				}
+				if (generation !== this.playbackGeneration) {
+					URL.revokeObjectURL(nextAudio.url);
+					return;
 				}
 
 				// 2. Reloj continuo de alta resolución a 60 FPS
@@ -317,6 +328,9 @@ export class AudioQueueManager {
 	}
 
 	clearQueue() {
+		this.playbackGeneration += 1;
+		for (const controller of this.speechSessions) controller.abort();
+		this.speechSessions.clear();
 		for (const audio of this.queue) {
 			URL.revokeObjectURL(audio.url);
 		}

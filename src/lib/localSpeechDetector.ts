@@ -1,0 +1,16 @@
+export async function createLocalSpeechDetector(onSpeechStart: () => void) {
+	const { MicVAD } = await import('@ricky0123/vad-web');
+	return MicVAD.new({
+		model: 'v5',
+		processorType: 'AudioWorklet',
+		baseAssetPath: '/vad/',
+		onnxWASMBasePath: '/vad/',
+		// La voz se detecta localmente con un hilo de audio dedicado. Una sola
+		// hebra wasm evita requerir SharedArrayBuffer y aislamiento cross-origin.
+		ortConfig: (ort) => {
+			ort.env.wasm.numThreads = 1;
+			ort.env.logLevel = 'error';
+		},
+		onSpeechStart,
+	});
+}

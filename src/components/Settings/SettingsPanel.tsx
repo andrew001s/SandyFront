@@ -12,6 +12,8 @@ import { useSettingsPanel } from '@/components/Settings/useSettingsPanel';
 import { SettingsSkeleton } from '@/components/loading/dashboard-skeletons';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useServiceStatus } from '@/hooks/useServiceStatus';
+import type { SavedCharacterProfile } from '@/lib/character-profiles';
+import { storeEdgeTtsConfig, storeLocalTtsConfig } from '@/lib/tts-provider';
 import { Lock } from 'lucide-react';
 import { Bot, Cpu, Mic, Power, Volume2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -25,6 +27,7 @@ const resolveTab = (value?: string): SettingsTab =>
 
 export function SettingsPanel({ defaultTab }: { defaultTab?: string } = {}) {
 	const [activeTab, setActiveTab] = useState<SettingsTab>(() => resolveTab(defaultTab));
+	const [voiceSettingsRevision, setVoiceSettingsRevision] = useState(0);
 
 	// El tab llega por query param (?tab=ai) desde los accesos directos del modal
 	// de micrófono, así que se sincroniza si la URL cambia sin desmontar el panel.
@@ -58,6 +61,7 @@ export function SettingsPanel({ defaultTab }: { defaultTab?: string } = {}) {
 		isAzureLanguageOpen,
 		setIsAzureLanguageOpen,
 		updateField,
+		updateConversationMemoryEnabled,
 		updateSttProvider,
 		updateTtsProvider,
 		updateChunkSize,
@@ -84,6 +88,14 @@ export function SettingsPanel({ defaultTab }: { defaultTab?: string } = {}) {
 	// localStorage y lo escriben también la conexión de Twitch y la reconexión de
 	// perfil, así que estaba en true con el servicio parado y bloqueaba el formulario.
 	const { isRunning: serviceRunning } = useServiceStatus();
+	const applyCharacterProfile = (profile: SavedCharacterProfile) => {
+		updateTtsProvider(profile.tts_provider);
+		updateField('voice_id', profile.voice_id ?? '');
+		if (profile.language) updateField('language', profile.language);
+		if (profile.edge_tts) storeEdgeTtsConfig(profile.edge_tts);
+		if (profile.local_tts_voice) storeLocalTtsConfig({ voice: profile.local_tts_voice });
+		setVoiceSettingsRevision((revision) => revision + 1);
+	};
 
 	if (settingsLoading) {
 		return <SettingsSkeleton />;
@@ -153,7 +165,16 @@ export function SettingsPanel({ defaultTab }: { defaultTab?: string } = {}) {
 						</TabsList>
 
 						<TabsContent value='sandy' className='mt-0'>
-							<SandyCoreConfigPanel config={sandyConfig} onConfigChange={handleSandyConfigChange} />
+							<SandyCoreConfigPanel
+								config={sandyConfig}
+								onConfigChange={handleSandyConfigChange}
+								onApplyProfile={applyCharacterProfile}
+								voice={{
+									provider: form.tts_provider,
+									voiceId: form.voice_id,
+									language: form.language,
+								}}
+							/>
 						</TabsContent>
 
 						<TabsContent value='ai' className='mt-0'>
@@ -168,11 +189,13 @@ export function SettingsPanel({ defaultTab }: { defaultTab?: string } = {}) {
 								updateChunkSize={updateChunkSize}
 								updateChatTriggerMode={updateChatTriggerMode}
 								updateChatCommand={updateChatCommand}
+								updateConversationMemoryEnabled={updateConversationMemoryEnabled}
 							/>
 						</TabsContent>
 
 						<TabsContent value='voice' className='mt-0'>
 							<VoiceSection
+								key={voiceSettingsRevision}
 								form={form}
 								fishState={fishState}
 								updateField={updateField}

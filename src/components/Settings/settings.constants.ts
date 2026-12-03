@@ -26,6 +26,7 @@ export const initialSettingsFormState: SettingsFormState = {
 	chunk_size: 3,
 	chat_trigger_mode: 'batch',
 	chat_command: DEFAULT_CHAT_COMMAND,
+	conversation_memory_enabled: true,
 };
 
 export const azureRegions = [
@@ -95,6 +96,7 @@ export const normalizeSettings = (settings?: SettingsPayload | null): SettingsFo
 	chunk_size: settings?.chunk_size ?? 3,
 	chat_trigger_mode: settings?.chat_trigger_mode === 'command' ? 'command' : 'batch',
 	chat_command: settings?.chat_command || DEFAULT_CHAT_COMMAND,
+	conversation_memory_enabled: settings?.conversation_memory_enabled ?? true,
 });
 
 export const getOpenRouterTokenCost = (model: OpenRouterModel) => {

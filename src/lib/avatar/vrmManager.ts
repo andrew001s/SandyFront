@@ -305,6 +305,12 @@ export class VrmManager {
 	public getIdleSettings(): VrmIdleSettings {
 		return { ...this.currentIdleSettings };
 	}
+	public getCameraState(): { preset: VrmCameraPreset; transform: VrmCameraTransform | null } {
+		return {
+			preset: this.currentCameraPreset,
+			transform: this.currentCameraTransform ? structuredClone(this.currentCameraTransform) : null,
+		};
+	}
 	public setIdleSettings(settings: Partial<VrmIdleSettings>): void {
 		if (settings.enabled === false && this.idleOffTimer) {
 			clearTimeout(this.idleOffTimer);

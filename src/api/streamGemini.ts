@@ -58,6 +58,7 @@ export async function* streamResponseGemini(
 	message: string,
 	signal?: AbortSignal,
 	onReaction?: (decision: AvatarReactionDecision) => void,
+	source?: 'microphone' | 'chat',
 ): AsyncGenerator<string> {
 	const token = await getClerkSessionToken();
 	const response = await fetch(`${getBackendUrl()}/gemini/stream`, {
@@ -66,7 +67,7 @@ export async function* streamResponseGemini(
 			'Content-Type': 'application/json',
 			...(token ? { Authorization: `Bearer ${token}` } : {}),
 		},
-		body: JSON.stringify({ message }),
+		body: JSON.stringify({ message, source }),
 		signal,
 	});
 

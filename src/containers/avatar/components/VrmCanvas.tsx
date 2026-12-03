@@ -36,6 +36,7 @@ import {
 	storeBackgroundState,
 } from '@/lib/avatar/vrmBackground';
 import { vrmManager } from '@/lib/avatar/vrmManager';
+import type { VrmSceneCameraState } from '@/lib/avatar/vrmScenes';
 import {
 	type VrmTriggerRule,
 	claimLegacyVrmTriggerRules,
@@ -77,6 +78,7 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 	const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 	const [isHudVisible, setIsHudVisible] = useState<boolean>(true);
 	const [isPlayingAudio, setIsPlayingAudio] = useState<boolean>(false);
+	const [isSpeechActive, setIsSpeechActive] = useState(false);
 	const { getToken, isLoaded: isAuthLoaded, isSignedIn, userId } = useAuth();
 	const [triggerRules, setTriggerRules] = useState<VrmTriggerRule[]>([]);
 	const [legacyRulesAvailable, setLegacyRulesAvailable] = useState(false);
@@ -222,7 +224,11 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 		const unsubscribe = manager.subscribe((playing) => {
 			setIsPlayingAudio(playing);
 		});
-		return () => unsubscribe();
+		const unsubscribeSpeech = manager.subscribeSpeechState(setIsSpeechActive);
+		return () => {
+			unsubscribe();
+			unsubscribeSpeech();
+		};
 	}, []);
 	// Montar y gestionar el renderizador WebGL
 	useEffect(() => {
@@ -351,6 +357,11 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 	const handleCameraChange = (preset: VrmCameraPreset) => {
 		setCameraPreset(preset);
 		vrmManager.setCameraPreset(preset);
+	};
+	const handleSceneCameraApply = (camera: VrmSceneCameraState) => {
+		setCameraPreset(camera.preset);
+		if (camera.transform) vrmManager.setCameraTransform(camera.transform);
+		else vrmManager.setCameraPreset(camera.preset);
 	};
 	const copyOverlayUrl = async () => {
 		if (typeof window === 'undefined') return;
@@ -497,6 +508,8 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 						activeTool={activeTool}
 						onToggleTool={(tool) => setActiveTool(tool)}
 						isPlayingAudio={isPlayingAudio}
+						isSpeechActive={isSpeechActive}
+						onStopSpeech={() => AudioQueueManager.getInstance().clearQueue()}
 						isFullscreen={isFullscreen}
 						onToggleFullscreen={handleToggleFullscreen}
 						isHudVisible={isHudVisible}
@@ -533,6 +546,8 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 										state={bgState}
 										onChange={handleBackgroundChange}
 										onClose={() => setActiveTool(null)}
+										getCameraState={() => vrmManager.getCameraState()}
+										onApplyCamera={handleSceneCameraApply}
 									/>
 								)}
 								{activeTool === 'camera' && (

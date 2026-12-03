@@ -11,7 +11,9 @@ import { useServiceStatus } from '@/hooks/useServiceStatus';
 import { useVoiceErrorReporter } from '@/hooks/useVoiceErrorReporter';
 import { getAiErrorCode, getAiErrorMessage } from '@/lib/ai-errors';
 import { getStoredAiProvider } from '@/lib/ai-provider';
+import { AudioQueueManager } from '@/lib/audioQueueSingleton';
 import { resolveLocalAiSettings } from '@/lib/local-ai-config';
+import { createLocalSpeechDetector } from '@/lib/localSpeechDetector';
 import { trackAiResponseSucceeded } from '@/lib/posthog-activation';
 import { speakTextStream } from '@/lib/speechPipeline';
 import { getStoredSttProvider } from '@/lib/stt-provider';
@@ -37,6 +39,12 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 	const silenceTimerRef = useRef<NodeJS.Timeout | null>(null);
 	const transcriptRef = useRef('');
 	const isSendingRef = useRef(false);
+	const turnControllerRef = useRef<AbortController | null>(null);
+	const turnGenerationRef = useRef(0);
+	const speechDetectedRef = useRef(false);
+	const localVadRef = useRef<Awaited<ReturnType<typeof createLocalSpeechDetector>> | null>(null);
+	const vadInitRef = useRef<Promise<void> | null>(null);
+	const vadGenerationRef = useRef(0);
 	const { addMessage } = useMessages();
 	const { sendAvatarPayload } = useAvatar();
 	const { settings, isLoading } = useAppSettings();
@@ -84,23 +92,92 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 		initSpeechRecognition();
 	}, [effectiveSttProvider, settings?.azure_region, settings?.azure_speech_key]);
 
-	const { transcript, resetTranscript, browserSupportsSpeechRecognition, listening } =
-		useSpeechRecognition({
-			commands: [
-				{
-					command: '*',
-					callback: () => {
-						resetSilenceTimer();
-					},
+	const {
+		transcript,
+		interimTranscript,
+		resetTranscript,
+		browserSupportsSpeechRecognition,
+		listening,
+	} = useSpeechRecognition({
+		commands: [
+			{
+				command: '*',
+				callback: () => {
+					resetSilenceTimer();
 				},
-			],
-		});
+			},
+		],
+	});
 
 	// El temporizador lee el transcript desde un ref para no quedarse con el
 	// valor capturado en el render que lo programó.
 	useEffect(() => {
 		transcriptRef.current = transcript;
 	}, [transcript]);
+
+	const interruptCurrentTurn = useCallback(() => {
+		if (!isSendingRef.current && !turnControllerRef.current) return;
+		turnGenerationRef.current += 1;
+		turnControllerRef.current?.abort();
+		turnControllerRef.current = null;
+		isSendingRef.current = false;
+		AudioQueueManager.getInstance().clearQueue();
+	}, []);
+
+	const stopSpeechOnVoice = useCallback(() => {
+		const audioQueue = AudioQueueManager.getInstance();
+		if (isSendingRef.current || turnControllerRef.current) {
+			interruptCurrentTurn();
+		} else if (audioQueue.isSpeechActive()) {
+			audioQueue.clearQueue();
+		}
+	}, [interruptCurrentTurn]);
+
+	const stopLocalVad = useCallback(() => {
+		vadGenerationRef.current += 1;
+		const detector = localVadRef.current;
+		localVadRef.current = null;
+		vadInitRef.current = null;
+		if (detector)
+			void detector
+				.destroy()
+				.catch((error) => console.error('No se pudo cerrar VAD local:', error));
+	}, []);
+
+	const startLocalVad = useCallback(() => {
+		if (localVadRef.current || vadInitRef.current) return;
+		const generation = ++vadGenerationRef.current;
+		vadInitRef.current = (async () => {
+			let detector: Awaited<ReturnType<typeof createLocalSpeechDetector>> | null = null;
+			try {
+				detector = await createLocalSpeechDetector(stopSpeechOnVoice);
+				if (generation !== vadGenerationRef.current) {
+					await detector.destroy();
+					return;
+				}
+				localVadRef.current = detector;
+				await detector.start();
+			} catch (error) {
+				if (detector) await detector.destroy().catch(() => undefined);
+				if (generation === vadGenerationRef.current) {
+					console.error('VAD local no disponible; se mantiene la detección del STT:', error);
+				}
+			} finally {
+				if (generation === vadGenerationRef.current) vadInitRef.current = null;
+			}
+		})();
+	}, [stopSpeechOnVoice]);
+
+	// Corta TTS y generación en cuanto aparece una hipótesis parcial del STT;
+	// no espera a que la frase se finalice ni a que venza el debounce de silencio.
+	useEffect(() => {
+		if ((interimTranscript ?? '').trim()) {
+			if (!speechDetectedRef.current) stopSpeechOnVoice();
+			speechDetectedRef.current = true;
+		} else {
+			speechDetectedRef.current = false;
+		}
+	}, [interimTranscript, stopSpeechOnVoice]);
 
 	const sendTranscript = useCallback(async () => {
 		const pending = transcriptRef.current.trim();
@@ -112,6 +189,9 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 		// quedarse pegado y reenviarse acumulado en el siguiente intento.
 		// Con `continuous: true` el transcript se acumula hasta que se resetea.
 		isSendingRef.current = true;
+		const turnGeneration = turnGenerationRef.current;
+		const turnController = new AbortController();
+		turnControllerRef.current = turnController;
 		resetTranscript();
 		transcriptRef.current = '';
 
@@ -134,6 +214,8 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 			const stream = streamAiResponse({
 				provider: getStoredAiProvider() ?? settings?.ai_provider ?? 'gemini',
 				message: pending,
+				source: 'microphone',
+				signal: turnController.signal,
 				local: { baseUrl: localAi.baseUrl, model: localAi.model },
 				onReaction: ({ reaction, emotion }) => {
 					reactionEmotionTask = sendAvatarPayload({
@@ -167,6 +249,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 			// esperar al final de la respuesta. Con el modelo local esto arranca la
 			// voz mientras el modelo sigue generando.
 			const fullText = await speakTextStream(stream, {
+				signal: turnController.signal,
 				fish: {
 					apiKey: settings?.fish_audio_key ?? '',
 					voiceId: settings?.voice_id ?? '',
@@ -193,6 +276,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 				timestamp: new Date().toISOString(),
 			});
 		} catch (error) {
+			if (turnController.signal.aborted) return;
 			console.error('Error al obtener respuesta de audio:', error);
 			// El backend devuelve un código estable; el texto sale del catálogo
 			// local para que el usuario sepa qué hacer, no solo que falló.
@@ -209,7 +293,10 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 					console.error('No se pudo procesar la expresión de reacción:', error);
 				});
 			}
-			isSendingRef.current = false;
+			if (turnGenerationRef.current === turnGeneration) {
+				isSendingRef.current = false;
+				turnControllerRef.current = null;
+			}
 		}
 	}, [
 		addMessage,
@@ -232,7 +319,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 		silenceTimerRef.current = setTimeout(() => {
 			silenceTimerRef.current = null;
 			void sendTranscript();
-		}, 2000);
+		}, 750);
 	}, [sendTranscript]);
 
 	useEffect(() => {
@@ -240,8 +327,9 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 			if (silenceTimerRef.current) {
 				clearTimeout(silenceTimerRef.current);
 			}
+			stopLocalVad();
 		};
-	}, []);
+	}, [stopLocalVad]);
 
 	const startListening = useCallback(
 		() =>
@@ -275,6 +363,14 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 	}, [startListening]);
 
 	useEffect(() => {
+		if (micEnabled && serviceRunning) {
+			startLocalVad();
+		} else {
+			stopLocalVad();
+		}
+	}, [micEnabled, serviceRunning, startLocalVad, stopLocalVad]);
+
+	useEffect(() => {
 		document.addEventListener('visibilitychange', resumeListeningIfNeeded);
 		const watchdog = window.setInterval(resumeListeningIfNeeded, 5000);
 
@@ -292,11 +388,12 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 		// parado: apagar ahí cortaría el micrófono en mitad de un directo por un
 		// corte de red.
 		if (serviceLoaded && !serviceError && !serviceRunning && micEnabled) {
+			stopLocalVad();
 			SpeechRecognition.stopListening();
 			resetTranscript();
 			setMicEnabled(false);
 		}
-	}, [serviceRunning, serviceLoaded, serviceError, micEnabled, resetTranscript]);
+	}, [serviceRunning, serviceLoaded, serviceError, micEnabled, resetTranscript, stopLocalVad]);
 
 	const handleSpeechToggle = async (checked: boolean) => {
 		// Apagar siempre debe funcionar: la validación solo aplica al encender,
@@ -338,6 +435,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 			}
 
 			setListenIntent(true);
+			startLocalVad();
 			void startListening();
 			posthog.capture('voice_recognition_toggled', {
 				enabled: true,
@@ -345,6 +443,12 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 			});
 			toast.success('Reconocimiento de voz activado');
 		} else {
+			if (silenceTimerRef.current) {
+				clearTimeout(silenceTimerRef.current);
+				silenceTimerRef.current = null;
+			}
+			interruptCurrentTurn();
+			stopLocalVad();
 			setListenIntent(false);
 			void SpeechRecognition.stopListening();
 			posthog.capture('voice_recognition_toggled', {

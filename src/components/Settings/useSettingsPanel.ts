@@ -195,6 +195,10 @@ export function useSettingsPanel() {
 		}));
 	}, []);
 
+	const updateConversationMemoryEnabled = useCallback((enabled: boolean) => {
+		setForm((current) => ({ ...current, conversation_memory_enabled: enabled }));
+	}, []);
+
 	const updateSttProvider = useCallback((value: 'azure' | 'browser') => {
 		storeSttProvider(value);
 		setForm((current) => ({
@@ -327,6 +331,7 @@ export function useSettingsPanel() {
 				chunk_size: form.chunk_size,
 				chat_trigger_mode: form.chat_trigger_mode,
 				chat_command: form.chat_command.trim() || DEFAULT_CHAT_COMMAND,
+				conversation_memory_enabled: form.conversation_memory_enabled,
 			};
 
 			// El backend no devuelve estos campos, así que se conservan en el navegador.
@@ -387,6 +392,7 @@ export function useSettingsPanel() {
 		setIsOpenRouterSortOpen,
 		handleSandyConfigChange,
 		updateField,
+		updateConversationMemoryEnabled,
 		updateSttProvider,
 		updateTtsProvider,
 		updateChunkSize,

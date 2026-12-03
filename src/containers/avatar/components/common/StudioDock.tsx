@@ -18,6 +18,7 @@ import {
 	SlidersHorizontal,
 	Smile,
 	Sparkles,
+	Square,
 	Waves,
 	Wind,
 	Zap,
@@ -47,6 +48,8 @@ export interface StudioDockProps {
 	activeTool: string | null;
 	onToggleTool: (tool: StudioActiveTool) => void;
 	isPlayingAudio: boolean;
+	isSpeechActive?: boolean;
+	onStopSpeech?: () => void;
 	isFullscreen: boolean;
 	onToggleFullscreen: () => void;
 	isHudVisible: boolean;
@@ -78,6 +81,8 @@ export function StudioDock({
 	mode,
 	activeTool,
 	onToggleTool,
+	isSpeechActive = false,
+	onStopSpeech,
 	isFullscreen,
 	onToggleFullscreen,
 	isHudVisible,
@@ -200,6 +205,18 @@ export function StudioDock({
 						</button>
 					</DockTooltip>
 				))}
+				{isSpeechActive && (
+					<DockTooltip label='Detener voz y vaciar la cola' side={side}>
+						<button
+							aria-label='Detener voz'
+							className={`${buttonClass(false)} border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive`}
+							onClick={() => onStopSpeech?.()}
+							type='button'
+						>
+							<Square aria-hidden='true' className='size-4' fill='currentColor' />
+						</button>
+					</DockTooltip>
+				)}
 			</div>
 			{!serviceControlsOnly && mode !== 'pngtuber' && (
 				<DockTooltip label='Seguimiento facial local' side={side}>

@@ -52,5 +52,9 @@ Este documento recoge ideas de los repositorios compartidos para otras áreas de
 
 ## Avances en Sandy Studio
 
-- El panel VRM incluye estilos rápidos de idle (natural, sutil y expresivo) y permite guardar estilos propios en el navegador.
+- El panel VRM incluye estilos rápidos de idle (natural, sutil y expresivo) y permite crear estilos personalizados.
+- Los perfiles de personaje y los estilos idle personalizados se sincronizan por cuenta mediante SandyCore; los estilos idle locales existentes se migran al iniciar sesión.
+- El contexto conversacional es opcional y temporal: se puede desactivar, exportar o borrar desde los ajustes de IA; no se persiste en la base de datos.
 - Se añadió una fuente independiente de subtítulos para OBS. Recibe cada frase al comenzar su audio y usa la URL privada revocable del overlay; no depende de que el modelo del avatar esté visible.
+- Las escenas VRM se sincronizan por cuenta con su cámara, fondo de color/preset e idle. Las escenas anteriores siguen siendo compatibles; los fondos de imagen permanecen locales hasta contar con almacenamiento de recursos.
+- El dock permite detener voz globalmente. La cancelación aborta solicitudes TTS pendientes y evita que audio preparado antes de detener vuelva a iniciar.

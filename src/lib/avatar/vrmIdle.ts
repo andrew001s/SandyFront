@@ -79,50 +79,62 @@ export interface SavedVrmIdlePreset {
 
 const SAVED_VRM_IDLE_PRESETS_KEY = 'sandy_vrm_idle_presets_v1';
 
-export function getSavedVrmIdlePresets(): SavedVrmIdlePreset[] {
+export function normalizeSavedVrmIdlePresets(value: unknown): SavedVrmIdlePreset[] {
+	if (!Array.isArray(value)) return [];
+	return value
+		.filter((item): item is SavedVrmIdlePreset => {
+			if (typeof item !== 'object' || item === null) return false;
+			const candidate = item as Partial<SavedVrmIdlePreset>;
+			return (
+				typeof candidate.id === 'string' &&
+				typeof candidate.name === 'string' &&
+				typeof candidate.settings === 'object' &&
+				candidate.settings !== null
+			);
+		})
+		.map((item) => ({
+			id: item.id,
+			name: item.name.trim().slice(0, 28),
+			settings: {
+				breathAmount: clamp(item.settings.breathAmount, 0, 2, 1),
+				swayAmount: clamp(item.settings.swayAmount, 0, 2, 1),
+				speed: clamp(item.settings.speed, 0.25, 2, 1),
+			},
+		}))
+		.filter((item) => item.name.length > 0)
+		.slice(0, 50);
+}
+
+export function getLegacySavedVrmIdlePresets(): SavedVrmIdlePreset[] {
 	if (typeof window === 'undefined') return [];
 	try {
-		const parsed: unknown = JSON.parse(
-			window.localStorage.getItem(SAVED_VRM_IDLE_PRESETS_KEY) ?? '[]',
+		return normalizeSavedVrmIdlePresets(
+			JSON.parse(window.localStorage.getItem(SAVED_VRM_IDLE_PRESETS_KEY) ?? '[]'),
 		);
-		if (!Array.isArray(parsed)) return [];
-		return parsed
-			.filter((value): value is SavedVrmIdlePreset => {
-				if (typeof value !== 'object' || value === null) return false;
-				const candidate = value as Partial<SavedVrmIdlePreset>;
-				return (
-					typeof candidate.id === 'string' &&
-					typeof candidate.name === 'string' &&
-					typeof candidate.settings === 'object' &&
-					candidate.settings !== null
-				);
-			})
-			.map((value) => ({
-				id: value.id,
-				name: value.name.trim().slice(0, 28),
-				settings: {
-					breathAmount: clamp(value.settings.breathAmount, 0, 2, 1),
-					swayAmount: clamp(value.settings.swayAmount, 0, 2, 1),
-					speed: clamp(value.settings.speed, 0.25, 2, 1),
-				},
-			}))
-			.filter((value) => value.name.length > 0);
 	} catch {
 		return [];
 	}
 }
 
-export function saveVrmIdlePreset(
+export function clearLegacySavedVrmIdlePresets(): void {
+	try {
+		window.localStorage.removeItem(SAVED_VRM_IDLE_PRESETS_KEY);
+	} catch {
+		// Account settings remain authoritative if local storage is unavailable.
+	}
+}
+
+export function upsertVrmIdlePreset(
+	presets: SavedVrmIdlePreset[],
 	name: string,
 	settings: Pick<VrmIdleSettings, 'breathAmount' | 'swayAmount' | 'speed'>,
 ): SavedVrmIdlePreset[] | null {
-	if (typeof window === 'undefined') return null;
 	const normalizedName = name.trim().slice(0, 28);
 	if (!normalizedName) return null;
-	const presets = getSavedVrmIdlePresets();
 	const existing = presets.find(
 		(preset) => preset.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
 	);
+	if (!existing && presets.length >= 50) return null;
 	const preset: SavedVrmIdlePreset = {
 		id: existing?.id ?? globalThis.crypto?.randomUUID?.() ?? `idle-${Date.now()}`,
 		name: normalizedName,
@@ -132,24 +144,7 @@ export function saveVrmIdlePreset(
 			speed: clamp(settings.speed, 0.25, 2, 1),
 		},
 	};
-	const next = [...presets.filter((item) => item.id !== preset.id), preset];
-	try {
-		window.localStorage.setItem(SAVED_VRM_IDLE_PRESETS_KEY, JSON.stringify(next));
-		return next;
-	} catch {
-		return null;
-	}
-}
-
-export function deleteVrmIdlePreset(id: string): SavedVrmIdlePreset[] | null {
-	if (typeof window === 'undefined') return null;
-	const next = getSavedVrmIdlePresets().filter((preset) => preset.id !== id);
-	try {
-		window.localStorage.setItem(SAVED_VRM_IDLE_PRESETS_KEY, JSON.stringify(next));
-		return next;
-	} catch {
-		return null;
-	}
+	return [...presets.filter((item) => item.id !== preset.id), preset];
 }
 
 const clamp = (value: number, min: number, max: number, fallback: number): number =>
