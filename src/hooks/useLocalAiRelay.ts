@@ -98,6 +98,7 @@ export function useLocalAiRelay(): void {
 			message: string,
 			systemPrompt: string,
 			kind: 'voice' | 'chat' | 'reaction' | 'speech' | 'structured' | 'moderation' = 'chat',
+			stop: string[] = [],
 		) =>
 			localAiMode === 'webgpu'
 				? streamLocalBrowserAi(
@@ -107,6 +108,7 @@ export function useLocalAiRelay(): void {
 						undefined,
 						getStoredLocalBrowserModel(),
 						kind === 'structured' || kind === 'moderation' ? 'strict' : 'chat',
+						stop,
 					)
 				: streamLocalCompletion(configRef.current, {
 						message,
@@ -146,7 +148,7 @@ export function useLocalAiRelay(): void {
 			const taskKind = ['chat', 'reaction', 'speech'].includes(task.kind)
 				? (task.kind as 'chat' | 'reaction' | 'speech')
 				: 'chat';
-			const deltas = streamLocalModel(task.message, task.systemInstruction, taskKind);
+			const deltas = streamLocalModel(task.message, task.systemInstruction, taskKind, task.stop);
 
 			try {
 				let texto = '';
@@ -227,7 +229,12 @@ export function useLocalAiRelay(): void {
 			try {
 				const requestKind =
 					request.kind === 'structured' || request.kind === 'moderation' ? request.kind : 'chat';
-				const deltas = streamLocalModel(request.message, request.systemInstruction, requestKind);
+				const deltas = streamLocalModel(
+					request.message,
+					request.systemInstruction,
+					requestKind,
+					request.stop,
+				);
 
 				// Respuestas de una sola pieza: la clasificación necesita el JSON entero
 				// y el veredicto de moderación es una decisión, no algo que se lea en

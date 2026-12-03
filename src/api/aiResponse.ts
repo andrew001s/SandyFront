@@ -61,6 +61,8 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 				request.signal,
 				request.onLocalStatus,
 				getStoredLocalBrowserModel(),
+				'chat',
+				context.stop,
 			);
 			return;
 		}

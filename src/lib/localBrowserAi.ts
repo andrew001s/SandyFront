@@ -106,6 +106,7 @@ export async function* streamLocalBrowserAi(
 	onStatus?: (detail: string) => void,
 	modelId = getStoredLocalBrowserModel(),
 	generationMode: LocalBrowserGenerationMode = 'chat',
+	stopSequences: string[] = [],
 ): AsyncGenerator<string> {
 	if (signal?.aborted) return;
 	const id = nextId++;
@@ -129,6 +130,11 @@ export async function* streamLocalBrowserAi(
 		},
 	};
 	requests.set(id, request);
+	const stopMarkers = [...new Set([...stopSequences, '[[REACTION:', '[[EMOTION:'])]
+		.map((sequence) => sequence.trim())
+		.filter((sequence) => sequence.length > 0 && sequence.length <= 120);
+	let pendingText = '';
+	let stopMatched = false;
 	const abort = () => {
 		activeWorker.postMessage({ type: 'abort', id });
 		request.error = new DOMException('Generation stopped', 'AbortError');
@@ -149,9 +155,45 @@ export async function* streamLocalBrowserAi(
 
 	try {
 		while (true) {
-			while (request.values.length) yield request.values.shift() ?? '';
+			while (request.values.length) {
+				pendingText += request.values.shift() ?? '';
+				let earliestStop = -1;
+				for (const stopMarker of stopMarkers) {
+					const markerIndex = pendingText.indexOf(stopMarker);
+					if (markerIndex >= 0 && (earliestStop < 0 || markerIndex < earliestStop)) {
+						earliestStop = markerIndex;
+					}
+				}
+
+				if (earliestStop >= 0) {
+					const safeText = pendingText.slice(0, earliestStop);
+					if (safeText) yield safeText;
+					pendingText = '';
+					stopMatched = true;
+					activeWorker.postMessage({ type: 'abort', id });
+					request.finish();
+					break;
+				}
+
+				let possibleMarkerPrefix = 0;
+				for (const stopMarker of stopMarkers) {
+					const maxPrefixLength = Math.min(stopMarker.length - 1, pendingText.length);
+					for (let length = maxPrefixLength; length > possibleMarkerPrefix; length--) {
+						if (stopMarker.startsWith(pendingText.slice(-length))) {
+							possibleMarkerPrefix = length;
+							break;
+						}
+					}
+				}
+				const safeLength = pendingText.length - possibleMarkerPrefix;
+				if (safeLength > 0) {
+					yield pendingText.slice(0, safeLength);
+					pendingText = pendingText.slice(safeLength);
+				}
+			}
 			if (request.done) {
 				if (request.error) throw request.error;
+				if (!stopMatched && pendingText) yield pendingText;
 				break;
 			}
 			await Promise.race([finished, new Promise<void>((resolve) => request.waiters.push(resolve))]);
