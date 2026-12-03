@@ -108,9 +108,13 @@ export function AiProviderSection({
 	const [clearAllModelsDialogOpen, setClearAllModelsDialogOpen] = useState(false);
 	const [modelToClear, setModelToClear] = useState<string | null>(null);
 	const [modelCacheNotice, setModelCacheNotice] = useState('');
-	const [browserStorage, setBrowserStorage] = useState<{ quota: number; usage: number } | null>(
-		null,
-	);
+	const [browserStorage, setBrowserStorage] = useState<{
+		quota: number;
+		usage: number;
+		persisted: boolean | null;
+	} | null>(null);
+	const [isRequestingPersistentStorage, setIsRequestingPersistentStorage] = useState(false);
+	const [storagePersistenceNotice, setStoragePersistenceNotice] = useState('');
 	const [storageRefresh, setStorageRefresh] = useState(0);
 	const [cachedModelIds, setCachedModelIds] = useState<string[]>([]);
 	const [partialCacheModelIds, setPartialCacheModelIds] = useState<string[]>([]);
@@ -202,11 +206,15 @@ export function AiProviderSection({
 		let active = true;
 		const refresh = () => {
 			if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return;
-			void navigator.storage
-				.estimate()
-				.then((estimate) => {
+			const storage = navigator.storage;
+			const persistence =
+				typeof storage.persisted === 'function'
+					? storage.persisted().catch(() => null)
+					: Promise.resolve(null);
+			void Promise.all([storage.estimate(), persistence])
+				.then(([estimate, persisted]) => {
 					if (active && estimate.quota !== undefined && estimate.usage !== undefined) {
-						setBrowserStorage({ quota: estimate.quota, usage: estimate.usage });
+						setBrowserStorage({ quota: estimate.quota, usage: estimate.usage, persisted });
 					}
 				})
 				.catch(() => undefined);
@@ -335,6 +343,30 @@ export function AiProviderSection({
 		setModelCacheNotice('');
 		setModelTestResponse('');
 		setModelTestError('');
+	};
+
+	const requestPersistentBrowserStorage = async () => {
+		if (typeof navigator === 'undefined' || typeof navigator.storage?.persist !== 'function') {
+			setStoragePersistenceNotice(
+				'Este navegador no permite solicitar almacenamiento persistente.',
+			);
+			return;
+		}
+		setIsRequestingPersistentStorage(true);
+		setStoragePersistenceNotice('');
+		try {
+			const persisted = await navigator.storage.persist();
+			setBrowserStorage((current) => (current ? { ...current, persisted } : current));
+			setStoragePersistenceNotice(
+				persisted
+					? 'El navegador conservará los datos de Sandy aunque necesite liberar espacio.'
+					: 'El navegador no concedió almacenamiento persistente. Puedes seguir usando el modelo; quizá debas descargarlo otra vez si se limpia la caché.',
+			);
+		} catch {
+			setStoragePersistenceNotice('No se pudo consultar la conservación del almacenamiento.');
+		} finally {
+			setIsRequestingPersistentStorage(false);
+		}
 	};
 
 	const runLocalModelPreview = async () => {
@@ -776,6 +808,35 @@ export function AiProviderSection({
 												{formatStorageSize(browserStorage.quota)} de cuota del navegador. La
 												descarga indicada es aproximada.
 											</p>
+											{browserStorage.persisted !== null && (
+												<div className='mt-2 flex flex-wrap items-center justify-between gap-2'>
+													<p className='text-muted-foreground'>
+														{browserStorage.persisted
+															? 'Almacenamiento persistente concedido.'
+															: 'El navegador podría limpiar la caché si necesita espacio.'}
+													</p>
+													{!browserStorage.persisted &&
+														typeof navigator !== 'undefined' &&
+														typeof navigator.storage?.persist === 'function' && (
+															<Button
+																type='button'
+																variant='outline'
+																size='sm'
+																onClick={() => void requestPersistentBrowserStorage()}
+																disabled={isRequestingPersistentStorage}
+															>
+																{isRequestingPersistentStorage
+																	? 'Solicitando…'
+																	: 'Conservar almacenamiento'}
+															</Button>
+														)}
+												</div>
+											)}
+											{storagePersistenceNotice && (
+												<output className='mt-2 block text-muted-foreground'>
+													{storagePersistenceNotice}
+												</output>
+											)}
 											{storageMayBeTight && (
 												<p className='mt-1 text-amber-700 dark:text-amber-300'>
 													El margen podría ser insuficiente para este modelo. Puedes borrar
