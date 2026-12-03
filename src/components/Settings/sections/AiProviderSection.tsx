@@ -5,6 +5,15 @@ import { DEFAULT_CHAT_COMMAND } from '@/components/Settings/settings.constants';
 import type { ChatTriggerMode, SettingsFormState } from '@/components/Settings/settings.types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -13,6 +22,7 @@ import type { AiProvider } from '@/lib/ai-provider';
 import type { LocalAiMode } from '@/lib/local-ai-config';
 import { buildLocalBrowserPrompt } from '@/lib/localAiPrompt';
 import {
+	clearAllLocalBrowserModelCaches,
 	clearLocalBrowserModelCache,
 	prepareLocalBrowserAi,
 	streamLocalBrowserAi,
@@ -87,6 +97,8 @@ export function AiProviderSection({
 	const [modelTestError, setModelTestError] = useState('');
 	const [isTestingModel, setIsTestingModel] = useState(false);
 	const [isClearingBrowserModel, setIsClearingBrowserModel] = useState(false);
+	const [isClearingAllBrowserModels, setIsClearingAllBrowserModels] = useState(false);
+	const [clearAllModelsDialogOpen, setClearAllModelsDialogOpen] = useState(false);
 	const [modelCacheNotice, setModelCacheNotice] = useState('');
 	const modelTestController = useRef<AbortController | null>(null);
 	const localWebGpuSelected = form.ai_provider === 'local' && localAiMode === 'webgpu';
@@ -248,6 +260,38 @@ export function AiProviderSection({
 			);
 		} finally {
 			setIsClearingBrowserModel(false);
+		}
+	};
+
+	const removeAllLocalBrowserModels = async () => {
+		if (isClearingAllBrowserModels || isTestingModel) return;
+		setIsClearingAllBrowserModels(true);
+		setModelCacheNotice('');
+		try {
+			const result = await clearAllLocalBrowserModelCaches();
+			const removedSelectedModel = result.modelsCleared.includes(browserModelId);
+			if (removedSelectedModel) {
+				setLocalModelStatus('Descarga eliminada.');
+				setModelTestResponse('');
+			}
+			const failedNames = result.failedModels
+				.map((id) => LOCAL_BROWSER_MODELS.find((model) => model.id === id)?.name ?? id)
+				.join(', ');
+			const outcome = result.filesDeleted
+				? `Se eliminaron ${result.filesDeleted} archivos de ${result.modelsCleared.length} modelos.`
+				: 'No se encontraron archivos descargados para eliminar.';
+			setModelCacheNotice(
+				failedNames
+					? `${outcome} No se pudieron limpiar: ${failedNames}.`
+					: `${outcome} Se descargarán de nuevo cuando los uses.`,
+			);
+		} catch (error) {
+			setModelCacheNotice(
+				error instanceof Error ? error.message : 'No se pudieron eliminar las descargas.',
+			);
+		} finally {
+			setIsClearingAllBrowserModels(false);
+			setClearAllModelsDialogOpen(false);
 		}
 	};
 	const statusTitle = localModelReady
@@ -524,6 +568,29 @@ export function AiProviderSection({
 										{modelCacheNotice && (
 											<output className='text-muted-foreground text-xs'>{modelCacheNotice}</output>
 										)}
+										<div className='flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-background/40 p-3'>
+											<div className='space-y-1'>
+												<p className='font-medium text-sm'>Limpiar todas las descargas</p>
+												<p className='text-muted-foreground text-xs'>
+													Libera espacio de los modelos del catálogo de Sandy en este navegador.
+												</p>
+											</div>
+											<Button
+												type='button'
+												variant='outline'
+												onClick={() => setClearAllModelsDialogOpen(true)}
+												disabled={
+													isClearingAllBrowserModels || isClearingBrowserModel || isTestingModel
+												}
+											>
+												{isClearingAllBrowserModels ? (
+													<LoaderCircle className='size-4 animate-spin' />
+												) : (
+													<Trash2 className='size-4' />
+												)}
+												{isClearingAllBrowserModels ? 'Eliminando…' : 'Eliminar todas'}
+											</Button>
+										</div>
 										{localModelReady && (
 											<div className='space-y-2 rounded-xl border bg-background/60 p-3'>
 												<div className='space-y-1'>
@@ -679,6 +746,34 @@ export function AiProviderSection({
 					{PROVIDER_LABELS[form.ai_provider]}
 				</Badge>
 			</div>
+			<Dialog open={clearAllModelsDialogOpen} onOpenChange={setClearAllModelsDialogOpen}>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>¿Eliminar todas las descargas locales?</DialogTitle>
+						<DialogDescription>
+							Se borrarán los modelos descargados del catálogo de Sandy en este navegador. La
+							próxima vez que uses uno, tendrás que descargarlo de nuevo. No se eliminan cachés de
+							modelos ajenos al catálogo.
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<DialogClose asChild>
+							<Button type='button' variant='outline' disabled={isClearingAllBrowserModels}>
+								Cancelar
+							</Button>
+						</DialogClose>
+						<Button
+							type='button'
+							variant='destructive'
+							onClick={() => void removeAllLocalBrowserModels()}
+							disabled={isClearingAllBrowserModels}
+						>
+							{isClearingAllBrowserModels && <LoaderCircle className='size-4 animate-spin' />}
+							{isClearingAllBrowserModels ? 'Eliminando…' : 'Eliminar descargas'}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</SettingsSectionCard>
 	);
 }

@@ -14,7 +14,7 @@ type RequestMessage =
 			generationMode: LocalBrowserGenerationMode;
 	  }
 	| { type: 'prepare'; id: number; modelId: string }
-	| { type: 'clear-cache'; id: number; modelId: string }
+	| { type: 'clear-cache'; id: number; modelIds: string[] }
 	| { type: 'abort'; id: number };
 type LocalGenerator = {
 	(
@@ -251,24 +251,44 @@ self.onmessage = (event: MessageEvent<RequestMessage>) => {
 			if (processingQueue || controllers.size || requestQueue.length) {
 				throw new Error('Espera a que termine la respuesta actual antes de borrar el modelo.');
 			}
-			const model = LOCAL_BROWSER_MODELS.find(({ id }) => id === request.modelId);
-			if (!model) throw new Error('El modelo seleccionado ya no está disponible.');
-			if (generatorModelId === request.modelId && generatorPromise) {
+			const models = request.modelIds.map((modelId) =>
+				LOCAL_BROWSER_MODELS.find((candidate) => candidate.id === modelId),
+			);
+			if (models.some((model) => !model)) {
+				throw new Error('La selección incluye un modelo que no pertenece al catálogo de Sandy.');
+			}
+			if (generatorModelId && request.modelIds.includes(generatorModelId) && generatorPromise) {
 				const generator = await generatorPromise;
 				await generator.dispose?.();
 				generatorPromise = null;
 				generatorModelId = null;
 				warmedModelId = null;
-				runtimeDeviceByModel.delete(request.modelId);
+				runtimeDeviceByModel.clear();
 			}
-			const result = await ModelRegistry.clear_pipeline_cache('text-generation', request.modelId, {
-				dtype: model.dtype,
-			});
+			let filesDeleted = 0;
+			let filesCached = 0;
+			const modelsCleared: string[] = [];
+			const failedModels: string[] = [];
+			for (const model of models) {
+				if (!model) continue;
+				try {
+					const result = await ModelRegistry.clear_pipeline_cache('text-generation', model.id, {
+						dtype: model.dtype,
+					});
+					filesDeleted += result.filesDeleted;
+					filesCached += result.filesCached;
+					modelsCleared.push(model.id);
+				} catch {
+					failedModels.push(model.id);
+				}
+			}
 			self.postMessage({
 				type: 'cache-cleared',
 				id: request.id,
-				filesDeleted: result.filesDeleted,
-				filesCached: result.filesCached,
+				filesDeleted,
+				filesCached,
+				modelsCleared,
+				failedModels,
 			});
 		})().catch((error: unknown) => {
 			self.postMessage({

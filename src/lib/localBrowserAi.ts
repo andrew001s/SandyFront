@@ -1,11 +1,25 @@
 import { buildLocalBrowserMessages } from '@/lib/localAiPrompt';
-import { getStoredLocalBrowserModel } from '@/lib/localBrowserModels';
+import { LOCAL_BROWSER_MODELS, getStoredLocalBrowserModel } from '@/lib/localBrowserModels';
+
+export type LocalBrowserCacheClearResult = {
+	filesDeleted: number;
+	filesCached: number;
+	modelsCleared: string[];
+	failedModels: string[];
+};
 
 type StreamEvent =
 	| { type: 'delta'; id: number; text: string }
 	| { type: 'done'; id: number }
 	| { type: 'prepared'; id: number; device: 'webgpu' | 'wasm' }
-	| { type: 'cache-cleared'; id: number; filesDeleted: number; filesCached: number }
+	| {
+			type: 'cache-cleared';
+			id: number;
+			filesDeleted: number;
+			filesCached: number;
+			modelsCleared: string[];
+			failedModels: string[];
+	  }
 	| { type: 'error'; id: number; message: string }
 	| { type: 'status'; id: number; detail: string };
 
@@ -29,7 +43,7 @@ type Preparation = {
 };
 
 type CacheClear = {
-	resolve: (result: { filesDeleted: number; filesCached: number }) => void;
+	resolve: (result: LocalBrowserCacheClearResult) => void;
 	reject: (error: Error) => void;
 };
 
@@ -54,7 +68,12 @@ function getWorker(): Worker {
 			if (cacheClear) {
 				if (data.type === 'cache-cleared') {
 					cacheClears.delete(data.id);
-					cacheClear.resolve({ filesDeleted: data.filesDeleted, filesCached: data.filesCached });
+					cacheClear.resolve({
+						filesDeleted: data.filesDeleted,
+						filesCached: data.filesCached,
+						modelsCleared: data.modelsCleared,
+						failedModels: data.failedModels,
+					});
 				} else if (data.type === 'error') {
 					cacheClears.delete(data.id);
 					cacheClear.reject(new Error(data.message));
@@ -126,14 +145,23 @@ export function prepareLocalBrowserAi(
 /** Unloads an idle model and deletes only its Transformers.js browser cache. */
 export function clearLocalBrowserModelCache(
 	modelId: string,
-): Promise<{ filesDeleted: number; filesCached: number }> {
+): Promise<LocalBrowserCacheClearResult> {
+	return clearLocalBrowserModelCaches([modelId]);
+}
+
+/** Removes caches only for models included in Sandy's curated browser model catalog. */
+export function clearAllLocalBrowserModelCaches(): Promise<LocalBrowserCacheClearResult> {
+	return clearLocalBrowserModelCaches(LOCAL_BROWSER_MODELS.map(({ id }) => id));
+}
+
+function clearLocalBrowserModelCaches(modelIds: string[]): Promise<LocalBrowserCacheClearResult> {
 	const id = nextId++;
 	const activeWorker = getWorker();
-	return new Promise<{ filesDeleted: number; filesCached: number }>((resolve, reject) => {
+	return new Promise<LocalBrowserCacheClearResult>((resolve, reject) => {
 		cacheClears.set(id, { resolve, reject });
-		activeWorker.postMessage({ type: 'clear-cache', id, modelId });
+		activeWorker.postMessage({ type: 'clear-cache', id, modelIds });
 	}).then((result) => {
-		if (preparationModelId === modelId) {
+		if (preparationModelId && modelIds.includes(preparationModelId)) {
 			preparationPromise = null;
 			preparationModelId = null;
 		}
