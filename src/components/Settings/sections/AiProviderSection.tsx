@@ -365,8 +365,8 @@ export function AiProviderSection({
 			setBrowserStorage((current) => (current ? { ...current, persisted } : current));
 			setStoragePersistenceNotice(
 				persisted
-					? 'El navegador conservará los datos de Sandy aunque necesite liberar espacio.'
-					: 'El navegador no concedió almacenamiento persistente. Puedes seguir usando el modelo; quizá debas descargarlo otra vez si se limpia la caché.',
+					? 'El navegador no debería borrar automáticamente los datos de Sandy para liberar espacio. Aún puedes borrarlos desde los ajustes del navegador.'
+					: 'El navegador no concedió protección contra el borrado automático. Puedes seguir usando el modelo; quizá debas descargarlo otra vez si se limpia la caché.',
 			);
 		} catch {
 			setStoragePersistenceNotice('No se pudo consultar la conservación del almacenamiento.');
@@ -828,7 +828,7 @@ export function AiProviderSection({
 												<div className='mt-2 flex flex-wrap items-center justify-between gap-2'>
 													<p className='text-muted-foreground'>
 														{browserStorage.persisted
-															? 'Almacenamiento persistente concedido.'
+															? 'Protección contra limpieza automática activada.'
 															: 'El navegador podría limpiar la caché si necesita espacio.'}
 													</p>
 													{!browserStorage.persisted &&
@@ -843,7 +843,7 @@ export function AiProviderSection({
 															>
 																{isRequestingPersistentStorage
 																	? 'Solicitando…'
-																	: 'Conservar almacenamiento'}
+																	: 'Proteger la caché'}
 															</Button>
 														)}
 												</div>
