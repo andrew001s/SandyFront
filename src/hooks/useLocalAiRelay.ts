@@ -108,7 +108,11 @@ export function useLocalAiRelay(): void {
 						undefined,
 						undefined,
 						getStoredLocalBrowserModel(),
-						kind === 'structured' || kind === 'moderation' ? 'strict' : 'chat',
+						kind === 'structured' || kind === 'moderation'
+							? 'strict'
+							: kind === 'voice' || kind === 'speech'
+								? 'voice'
+								: 'chat',
 						stop,
 					)
 				: streamLocalCompletion(configRef.current, {
@@ -146,8 +150,8 @@ export function useLocalAiRelay(): void {
 			let llmLatencyMs: number | undefined;
 			let ttsGenerationMs = 0;
 
-			const taskKind = ['chat', 'reaction', 'speech'].includes(task.kind)
-				? (task.kind as 'chat' | 'reaction' | 'speech')
+			const taskKind = ['chat', 'reaction', 'speech', 'voice'].includes(task.kind)
+				? (task.kind as 'chat' | 'reaction' | 'speech' | 'voice')
 				: 'chat';
 			const deltas = streamLocalModel(task.message, task.systemInstruction, taskKind, task.stop);
 
@@ -229,8 +233,9 @@ export function useLocalAiRelay(): void {
 			}
 
 			try {
-				const requestKind =
-					request.kind === 'structured' || request.kind === 'moderation' ? request.kind : 'chat';
+				const requestKind = ['structured', 'moderation', 'speech', 'voice'].includes(request.kind)
+					? (request.kind as 'structured' | 'moderation' | 'speech' | 'voice')
+					: 'chat';
 				const deltas = streamLocalModel(
 					request.message,
 					request.systemInstruction,

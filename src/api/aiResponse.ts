@@ -61,7 +61,7 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 				request.signal,
 				request.onLocalStatus,
 				getStoredLocalBrowserModel(),
-				'chat',
+				request.source === 'microphone' ? 'voice' : 'chat',
 				context.stop,
 			);
 			return;

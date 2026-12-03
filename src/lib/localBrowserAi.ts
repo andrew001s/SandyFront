@@ -7,7 +7,7 @@ type StreamEvent =
 	| { type: 'error'; id: number; message: string }
 	| { type: 'status'; id: number; detail: string };
 
-export type LocalBrowserGenerationMode = 'chat' | 'strict';
+export type LocalBrowserGenerationMode = 'chat' | 'voice' | 'strict';
 
 type StreamQueue = {
 	id: number;
