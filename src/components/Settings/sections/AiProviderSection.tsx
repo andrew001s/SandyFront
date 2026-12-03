@@ -739,11 +739,22 @@ export function AiProviderSection({
 										className='flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
 									>
 										{LOCAL_BROWSER_MODELS.map((model) => (
-											<option key={model.id} value={model.id}>
+											<option
+												key={model.id}
+												value={model.id}
+												disabled={Boolean(model.webGpuOnly && !browserSupportsWebGpu)}
+											>
 												{model.name} · {model.download}
+												{model.webGpuOnly ? ' · requiere WebGPU' : ''}
 											</option>
 										))}
 									</select>
+									{!browserSupportsWebGpu &&
+										LOCAL_BROWSER_MODELS.some((model) => model.webGpuOnly) && (
+											<p className='text-muted-foreground text-xs'>
+												Las opciones que requieren WebGPU están desactivadas en este navegador.
+											</p>
+										)}
 									<p className='text-muted-foreground text-xs'>
 										{selectedBrowserModel.description} El modelo se guarda en este navegador.
 										{browserModelId.includes('gemma') &&
