@@ -33,7 +33,13 @@ const runtimeDeviceByModel = new Map<string, 'webgpu' | 'wasm'>();
 let loadChain: Promise<void> = Promise.resolve();
 const controllers = new Map<number, AbortController>();
 const requestQueue: Array<Extract<RequestMessage, { type: 'generate' }>> = [];
+const queueIdleWaiters: Array<() => void> = [];
 let processingQueue = false;
+
+function waitForQueueToIdle(): Promise<void> {
+	if (!processingQueue && requestQueue.length === 0) return Promise.resolve();
+	return new Promise((resolve) => queueIdleWaiters.push(resolve));
+}
 
 const postStatus = (id: number, detail: string) => self.postMessage({ type: 'status', id, detail });
 
@@ -97,8 +103,19 @@ async function loadGenerator(id: number, modelId: string): Promise<LocalGenerato
 		if (generatorModelId === modelId && generatorPromise) {
 			generator = await generatorPromise;
 		} else {
+			const previousModelId = generatorModelId;
+			if (generatorPromise) {
+				try {
+					const previousGenerator = await generatorPromise;
+					await previousGenerator.dispose?.();
+				} catch {
+					// Aunque falle la liberación, intenta cargar el modelo elegido.
+				}
+			}
+			if (previousModelId) runtimeDeviceByModel.delete(previousModelId);
 			generatorPromise = null;
 			generatorModelId = modelId;
+			warmedModelId = null;
 			const load = createGenerator(id, modelId);
 			generatorPromise = load;
 			try {
@@ -218,7 +235,11 @@ async function processQueue(): Promise<void> {
 		}
 	} finally {
 		processingQueue = false;
-		if (requestQueue.length > 0) void processQueue();
+		if (requestQueue.length > 0) {
+			void processQueue();
+		} else {
+			for (const resolve of queueIdleWaiters.splice(0)) resolve();
+		}
 	}
 }
 
@@ -229,7 +250,8 @@ self.onmessage = (event: MessageEvent<RequestMessage>) => {
 		return;
 	}
 	if (request.type === 'prepare') {
-		void loadGenerator(request.id, request.modelId)
+		void waitForQueueToIdle()
+			.then(() => loadGenerator(request.id, request.modelId))
 			.then(() =>
 				self.postMessage({
 					type: 'prepared',
