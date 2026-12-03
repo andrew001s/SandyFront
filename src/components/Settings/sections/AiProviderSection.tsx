@@ -633,32 +633,6 @@ export function AiProviderSection({
 												</Button>
 											</div>
 										)}
-										{modelCacheNotice && (
-											<output className='text-muted-foreground text-xs'>{modelCacheNotice}</output>
-										)}
-										<div className='flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-background/40 p-3'>
-											<div className='space-y-1'>
-												<p className='font-medium text-sm'>Limpiar todas las descargas</p>
-												<p className='text-muted-foreground text-xs'>
-													Libera espacio de los modelos del catálogo de Sandy en este navegador.
-												</p>
-											</div>
-											<Button
-												type='button'
-												variant='outline'
-												onClick={() => setClearAllModelsDialogOpen(true)}
-												disabled={
-													isClearingAllBrowserModels || isClearingBrowserModel || isTestingModel
-												}
-											>
-												{isClearingAllBrowserModels ? (
-													<LoaderCircle className='size-4 animate-spin' />
-												) : (
-													<Trash2 className='size-4' />
-												)}
-												{isClearingAllBrowserModels ? 'Eliminando…' : 'Eliminar todas'}
-											</Button>
-										</div>
 										{localModelReady && (
 											<div className='space-y-2 rounded-xl border bg-background/60 p-3'>
 												<div className='space-y-1'>
@@ -707,6 +681,32 @@ export function AiProviderSection({
 										selecciona Ollama / API local.
 									</p>
 								)}
+								{modelCacheNotice && (
+									<output className='text-muted-foreground text-xs'>{modelCacheNotice}</output>
+								)}
+								<div className='flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-background/40 p-3'>
+									<div className='space-y-1'>
+										<p className='font-medium text-sm'>Limpiar todas las descargas</p>
+										<p className='text-muted-foreground text-xs'>
+											Libera espacio de los modelos del catálogo de Sandy en este navegador.
+										</p>
+									</div>
+									<Button
+										type='button'
+										variant='outline'
+										onClick={() => setClearAllModelsDialogOpen(true)}
+										disabled={
+											isClearingAllBrowserModels || isClearingBrowserModel || isTestingModel
+										}
+									>
+										{isClearingAllBrowserModels ? (
+											<LoaderCircle className='size-4 animate-spin' />
+										) : (
+											<Trash2 className='size-4' />
+										)}
+										{isClearingAllBrowserModels ? 'Eliminando…' : 'Eliminar todas'}
+									</Button>
+								</div>
 							</div>
 						</TabsContent>
 					</Tabs>
