@@ -1,6 +1,7 @@
 // components/Speech/Dictaphone.client.tsx
 'use client';
 
+import { sendTaskResult } from '@/api/aiRelay';
 import { streamAiResponse } from '@/api/aiResponse';
 import { VoiceSetupDialog } from '@/components/Speech/VoiceSetupDialog';
 import { Button } from '@/components/ui/button';
@@ -227,6 +228,20 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 			resetVoiceErrors();
 			const vtuberName = settings?.persona_profile?.name?.trim() || 'Sandy';
 			let reactionEmotionTask: Promise<boolean> | null = null;
+			const saveLocalConversation = (response: string) => {
+				if (
+					effectiveAiProvider !== 'local' ||
+					settings?.conversation_memory_enabled === false ||
+					!response.trim()
+				) {
+					return;
+				}
+				// El modelo sigue infiriendo en el navegador; el backend solo guarda
+				// el turno para que el siguiente contexto local pueda recordarlo.
+				void sendTaskResult(pending, response).catch((error: unknown) => {
+					console.error('No se pudo guardar el turno de voz local:', error);
+				});
+			};
 
 			try {
 				addMessage({
@@ -267,6 +282,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 						llmLatencyMs,
 						totalLatencyMs: llmLatencyMs,
 					});
+					saveLocalConversation(text);
 					addMessage({
 						type: 'transcription',
 						content: `${vtuberName}: ${text}`,
@@ -300,6 +316,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 					totalLatencyMs: performance.now() - interactionStartedAt,
 					ttsProvider,
 				});
+				saveLocalConversation(fullText);
 				addMessage({
 					type: 'transcription',
 					content: `${vtuberName}: ${fullText}`,

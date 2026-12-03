@@ -264,25 +264,41 @@ export function useLocalAiRelay(): void {
 				}
 
 				// Los envíos van en serie a propósito: el backend reconstruye la
-				// respuesta en orden de llegada.
+				// respuesta en orden de llegada. La cola conserva ese orden sin hacer
+				// que cada acuse HTTP frene la lectura de tokens del modelo.
 				let pending = '';
+				let resultDelivery = Promise.resolve();
+				let resultDeliveryError: unknown = null;
+				const enqueueResult = (text: string, partial: boolean) => {
+					resultDelivery = resultDelivery.then(async () => {
+						if (resultDeliveryError) return;
+						try {
+							await sendRelayResult(request.requestId, text, partial);
+						} catch (error) {
+							resultDeliveryError = error;
+						}
+					});
+				};
 				for await (const delta of deltas) {
+					if (resultDeliveryError) throw resultDeliveryError;
 					pending += delta;
 					const match = SENTENCE_BOUNDARY.exec(pending);
 					const corte = match ? match.index + match[0].length : -1;
 
 					if (corte > 0) {
-						await sendRelayResult(request.requestId, pending.slice(0, corte), true);
+						enqueueResult(pending.slice(0, corte), true);
 						pending = pending.slice(corte);
 					} else if (pending.length >= MAX_CHUNK_CHARS) {
 						const espacio = pending.lastIndexOf(' ', MAX_CHUNK_CHARS);
 						const hasta = espacio > 0 ? espacio + 1 : MAX_CHUNK_CHARS;
-						await sendRelayResult(request.requestId, pending.slice(0, hasta), true);
+						enqueueResult(pending.slice(0, hasta), true);
 						pending = pending.slice(hasta);
 					}
 				}
 				// El último envío cierra la petición, aunque no quede texto.
-				await sendRelayResult(request.requestId, pending);
+				enqueueResult(pending, false);
+				await resultDelivery;
+				if (resultDeliveryError) throw resultDeliveryError;
 			} catch (error) {
 				const message = error instanceof Error ? error.message : 'Error desconocido';
 				await sendRelayError(request.requestId, 'error.provider-unavailable', message);

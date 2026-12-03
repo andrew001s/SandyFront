@@ -254,19 +254,8 @@ export class AudioQueueManager {
 				speechCaptionManager.publish(nextAudio.caption ?? '');
 				this.audioElement.src = nextAudio.url;
 
-				// 1. Predecodificar / precalcular frames de lip-sync ANTES de iniciar reproducción
-				// para garantizar 0 ms de retraso en la apertura de la boca
-				if (
-					this.lipSyncHandler &&
-					typeof this.lipSyncHandler === 'object' &&
-					this.lipSyncHandler.prepare
-				) {
-					try {
-						await this.lipSyncHandler.prepare(nextAudio.blob);
-					} catch {
-						// Continuar con reproducción si la preparación falla
-					}
-				}
+				// Iniciar el audio sin esperar el análisis de lip-sync. El manejador
+				// prepara los frames desde onplay y los alinea con currentTime.
 				if (generation !== this.playbackGeneration) {
 					URL.revokeObjectURL(nextAudio.url);
 					return;
