@@ -92,10 +92,16 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 
 				const intent = parseIntent(classification);
 				if (intent.type === 'orden') {
-					await executeLocalOrder(intent, request.signal);
+					const executed = await executeLocalOrder(intent, request.signal);
+					if (!executed) {
+						throw new Error('SandyCore no pudo aplicar esa acción al canal.');
+					}
 					systemPrompt = context.prompts.vtuber || context.systemPrompt;
 				} else if (intent.type === 'statistics') {
 					message = await fetchLocalStats(request.signal);
+					if (!message.trim()) {
+						throw new Error('SandyCore no devolvió estadísticas actuales del canal.');
+					}
 					systemPrompt = context.prompts.statistics || context.systemPrompt;
 				}
 			}
@@ -145,10 +151,13 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 		if (intencion.type === 'orden') {
 			// Si la orden no se aplica, el error sube: es preferible a que la
 			// VTuber diga que cambió el título cuando no ha cambiado nada.
-			await executeLocalOrder(intencion, request.signal);
+			const executed = await executeLocalOrder(intencion, request.signal);
+			if (!executed) throw new Error('SandyCore no pudo aplicar esa acción al canal.');
 			systemPrompt = contexto?.prompts.vtuber || systemPrompt;
 		} else if (intencion.type === 'statistics') {
 			entrada = await fetchLocalStats(request.signal);
+			if (!entrada.trim())
+				throw new Error('SandyCore no devolvió estadísticas actuales del canal.');
 			systemPrompt = contexto?.prompts.statistics || systemPrompt;
 		}
 
