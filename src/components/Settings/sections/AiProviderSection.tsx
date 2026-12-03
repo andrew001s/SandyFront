@@ -917,6 +917,19 @@ export function AiProviderSection({
 														{isTestingModel && <LoaderCircle className='size-4 animate-spin' />}
 														{isTestingModel ? 'Probando…' : 'Probar respuesta'}
 													</Button>
+													{isTestingModel && (
+														<Button
+															type='button'
+															variant='outline'
+															onClick={() => {
+																modelTestController.current?.abort();
+																setModelTestResponse('');
+																setModelTestError('Prueba detenida.');
+															}}
+														>
+															Detener
+														</Button>
+													)}
 												</div>
 												{modelTestResponse && (
 													<p
