@@ -42,6 +42,8 @@ export interface Avatar2dFaceTracking {
 	headRotation?: { pitch: number; yaw: number; roll: number };
 	/** Original MediaPipe blendshape channels, normalized to [0, 1]. */
 	blendshapes?: Record<string, number>;
+	/** Enables automatic facial emotion mapping, separate from head and mouth tracking. */
+	expressionRecognitionEnabled?: boolean;
 }
 
 export interface PngTuberConfig {

@@ -72,7 +72,7 @@ export function LivlivRenderer({
 							eyeBallY: frame.eyeBallY,
 							browLY: frame.browLY,
 							browRY: frame.browRY,
-							smile: frame.smile,
+							smile: frame.expressionRecognitionEnabled ? frame.smile : 0,
 						});
 					} else {
 						player.idle = initialIdle;

@@ -1451,8 +1451,10 @@ export class VrmViewer {
 				// Los modelos VRM pueden omitir expresiones opcionales.
 			}
 		};
+		const recognizeExpressions = frame.expressionRecognitionEnabled ?? false;
 		for (const [name, value] of Object.entries(frame.blendshapes ?? {})) {
-			setIfAvailable(name, value);
+			const independentFaceMotion = /^(eyeBlink|eyeLook|jawOpen|brow)/.test(name);
+			setIfAvailable(name, recognizeExpressions || independentFaceMotion ? value : 0);
 		}
 		const blinkLeft = 1 - frame.eyeLOpen;
 		const blinkRight = 1 - frame.eyeROpen;
@@ -1462,10 +1464,15 @@ export class VrmViewer {
 		const manualHappy = this.activeEmotion.split(',').includes('happy')
 			? this.activeEmotionIntensity
 			: 0;
-		setIfAvailable('happy', Math.max(frame.smile, manualHappy));
+		setIfAvailable('happy', Math.max(recognizeExpressions ? frame.smile : 0, manualHappy));
+		const hasDedicatedBrowExpressions = [...available].some((name) => name.startsWith('brow'));
+		const browMovement = (frame.browLY + frame.browRY) * 0.45;
 		setIfAvailable(
 			'surprised',
-			Math.max((frame.browLY + frame.browRY) * 0.45, frame.mouthOpen * 0.55),
+			Math.max(
+				recognizeExpressions ? Math.max(browMovement, frame.mouthOpen * 0.55) : 0,
+				!hasDedicatedBrowExpressions ? browMovement : 0,
+			),
 		);
 		setIfAvailable('browInnerUp', (frame.browLY + frame.browRY) / 2);
 		setIfAvailable('browOuterUpLeft', frame.browLY);

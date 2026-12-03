@@ -67,7 +67,13 @@ export class FaceTrackingProcessor {
 	}
 
 	public setMirrorX(value: boolean): void {
+		if (this.mirrorX === value) return;
 		this.mirrorX = value;
+		// Every channel is affected by mirroring: horizontal values change sign,
+		// while left/right channels exchange sides. Drop stale filter history so
+		// the avatar does not briefly keep the previous orientation after toggling.
+		for (const filter of [...Object.values(this.filters), ...Object.values(this.rotationFilters)])
+			filter.reset();
 	}
 
 	public reset(): void {
@@ -114,12 +120,32 @@ export class FaceTrackingProcessor {
 						eyeBallY: 0,
 						headRotation: frame.headRotation ? { pitch: 0, yaw: 0, roll: 0 } : undefined,
 					}
-				: frame;
+				: {
+						...frame,
+						headRotation: frame.headRotation ? { ...frame.headRotation } : undefined,
+						blendshapes: frame.blendshapes ? { ...frame.blendshapes } : undefined,
+					};
 		if (this.mirrorX) {
 			calibrated.angleX *= -1;
+			calibrated.angleZ *= -1;
 			calibrated.eyeBallX *= -1;
+			[calibrated.eyeLOpen, calibrated.eyeROpen] = [calibrated.eyeROpen, calibrated.eyeLOpen];
+			[calibrated.browLY, calibrated.browRY] = [calibrated.browRY, calibrated.browLY];
+			if (calibrated.blendshapes) {
+				const sourceBlendshapes = calibrated.blendshapes;
+				calibrated.blendshapes = Object.fromEntries(
+					Object.entries(sourceBlendshapes).map(([name, value]) => [
+						name.replace(/Left|Right/g, (side) => (side === 'Left' ? 'Right' : 'Left')),
+						value,
+					]),
+				);
+			}
 			if (calibrated.headRotation) {
-				calibrated.headRotation = { ...calibrated.headRotation, yaw: -calibrated.headRotation.yaw };
+				calibrated.headRotation = {
+					...calibrated.headRotation,
+					yaw: -calibrated.headRotation.yaw,
+					roll: -calibrated.headRotation.roll,
+				};
 			}
 		}
 		calibrated.angleX *= this.sensitivity;

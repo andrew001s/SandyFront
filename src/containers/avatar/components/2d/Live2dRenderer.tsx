@@ -159,7 +159,7 @@ export function applyLive2dFaceTracking(
 		ParamEyeBallY: frame.eyeBallY,
 		ParamBrowLY: frame.browLY,
 		ParamBrowRY: frame.browRY,
-		ParamMouthForm: frame.smile * 2 - 1,
+		ParamMouthForm: frame.expressionRecognitionEnabled ? frame.smile * 2 - 1 : 0,
 		ParamMouthOpenY: frame.mouthOpen,
 	};
 	for (const [id, value] of Object.entries(values)) {
