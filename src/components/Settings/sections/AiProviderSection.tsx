@@ -970,7 +970,21 @@ export function AiProviderSection({
 										)}
 									</div>
 									{cacheInventoryError ? (
-										<output className='text-muted-foreground text-xs'>{cacheInventoryError}</output>
+										<div className='flex flex-wrap items-center justify-between gap-2'>
+											<output className='text-muted-foreground text-xs'>
+												{cacheInventoryError}
+											</output>
+											<Button
+												type='button'
+												variant='outline'
+												size='sm'
+												onClick={() => setStorageRefresh((value) => value + 1)}
+												disabled={isCheckingModelCache}
+											>
+												{isCheckingModelCache && <LoaderCircle className='size-3.5 animate-spin' />}
+												Reintentar
+											</Button>
+										</div>
 									) : cachedModelIds.length > 0 || partialCacheModelIds.length > 0 ? (
 										<div className='space-y-1.5'>
 											{LOCAL_BROWSER_MODELS.filter(
