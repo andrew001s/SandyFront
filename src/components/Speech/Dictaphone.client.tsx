@@ -254,7 +254,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 			resetVoiceErrors();
 			const vtuberName = settings?.persona_profile?.name?.trim() || 'Sandy';
 			let reactionEmotionTask: Promise<boolean> | null = null;
-			const saveLocalConversation = (response: string) => {
+			const saveLocalConversation = async (response: string) => {
 				if (
 					effectiveAiProvider !== 'local' ||
 					settings?.conversation_memory_enabled === false ||
@@ -264,9 +264,11 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 				}
 				// El modelo sigue infiriendo en el navegador; el backend solo guarda
 				// el turno para que el siguiente contexto local pueda recordarlo.
-				void sendTaskResult(pending, response).catch((error: unknown) => {
+				try {
+					await sendTaskResult(pending, response);
+				} catch (error: unknown) {
 					console.error('No se pudo guardar el turno de voz local:', error);
-				});
+				}
 			};
 
 			try {
@@ -308,12 +310,12 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 						llmLatencyMs,
 						totalLatencyMs: llmLatencyMs,
 					});
-					saveLocalConversation(text);
 					addMessage({
 						type: 'transcription',
 						content: `${vtuberName}: ${text}`,
 						timestamp: new Date().toISOString(),
 					});
+					await saveLocalConversation(text);
 					return;
 				}
 
@@ -342,12 +344,12 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 					totalLatencyMs: performance.now() - interactionStartedAt,
 					ttsProvider,
 				});
-				saveLocalConversation(fullText);
 				addMessage({
 					type: 'transcription',
 					content: `${vtuberName}: ${fullText}`,
 					timestamp: new Date().toISOString(),
 				});
+				await saveLocalConversation(fullText);
 			} catch (error) {
 				if (turnController.signal.aborted) return;
 				console.error('Error al obtener respuesta de audio:', error);
