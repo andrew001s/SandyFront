@@ -15,7 +15,7 @@ type SpeechSectionProps = {
 	isAzureLanguageOpen: boolean;
 	setIsAzureLanguageOpen: (open: boolean) => void;
 	updateField: (field: keyof SettingsFormState, value: string) => void;
-	updateSttProvider: (value: 'azure' | 'browser') => void;
+	updateSttProvider: (value: 'azure' | 'browser' | 'local') => void;
 	azureRegions: DropdownOption[];
 	azureLanguages: DropdownOption[];
 };
@@ -37,7 +37,7 @@ export function SpeechSection({
 		<SettingsSectionCard
 			icon={<Mic className='size-5' />}
 			title='Reconocimiento de voz'
-			description='Convierte tu voz en texto con Azure o con el reconocimiento gratuito del navegador.'
+			description='Elige dónde se transcribe tu voz: en tu dispositivo, en el navegador o con Azure.'
 			statusLabel={speechState}
 			statusTone={
 				speechState === 'Configurado'
@@ -48,8 +48,12 @@ export function SpeechSection({
 			}
 		>
 			<Tabs
-				value={form.stt_provider === 'browser' ? 'browser' : 'azure'}
-				onValueChange={(value) => updateSttProvider(value as 'azure' | 'browser')}
+				value={
+					form.stt_provider === 'browser' || form.stt_provider === 'local'
+						? form.stt_provider
+						: 'azure'
+				}
+				onValueChange={(value) => updateSttProvider(value as 'azure' | 'browser' | 'local')}
 				className='w-full'
 			>
 				<TabsList className='w-full'>
@@ -58,6 +62,9 @@ export function SpeechSection({
 					</TabsTrigger>
 					<TabsTrigger value='browser' className='flex-1'>
 						Navegador (gratis)
+					</TabsTrigger>
+					<TabsTrigger value='local' className='flex-1'>
+						Local (privado)
 					</TabsTrigger>
 				</TabsList>
 
@@ -78,6 +85,26 @@ export function SpeechSection({
 								otros navegadores basados en Chromium.
 							</div>
 						)}
+						<SettingsDropdownField
+							label='Idioma'
+							placeholder='Selecciona un idioma'
+							value={form.language}
+							options={azureLanguages}
+							open={isAzureLanguageOpen}
+							setOpen={setIsAzureLanguageOpen}
+							onChange={(value) => updateField('language', value)}
+						/>
+					</div>
+				</TabsContent>
+
+				<TabsContent value='local'>
+					<div className='space-y-4 pt-4'>
+						<div className='rounded-2xl border border-violet-500/30 bg-violet-500/10 px-4 py-3 text-sm text-violet-700 dark:text-violet-300'>
+							Whisper procesa el audio en este dispositivo y no lo envía a SandyCore. El texto
+							reconocido se envía al proveedor de IA configurado para generar la respuesta. El
+							modelo se descarga al primer uso y queda en caché; usa WebGPU si está disponible o CPU
+							como alternativa.
+						</div>
 						<SettingsDropdownField
 							label='Idioma'
 							placeholder='Selecciona un idioma'

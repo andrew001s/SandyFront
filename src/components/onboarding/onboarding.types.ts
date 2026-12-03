@@ -23,7 +23,7 @@ export type OnboardingFlowData = {
 	localTts?: LocalTtsConfig;
 	voiceTestSignature?: string;
 	avatarMode?: 'pngtuber' | 'live2d' | 'vrm';
-	sttProvider?: 'azure' | 'browser';
+	sttProvider?: 'azure' | 'browser' | 'local';
 	azureSpeechKey?: string;
 	azureRegion?: string;
 	language?: string;

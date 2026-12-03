@@ -60,13 +60,15 @@ export function useSettingsPanel() {
 	const openRouterState =
 		form.openrouter_api_key && form.openrouter_model ? 'Configurado' : 'Pendiente';
 	const speechState =
-		form.stt_provider === 'browser'
-			? browserSupportsNativeSpeech
-				? 'Configurado'
-				: 'No compatible'
-			: form.azure_speech_key && form.azure_region && form.language
-				? 'Configurado'
-				: 'Pendiente';
+		form.stt_provider === 'local'
+			? 'Configurado'
+			: form.stt_provider === 'browser'
+				? browserSupportsNativeSpeech
+					? 'Configurado'
+					: 'No compatible'
+				: form.azure_speech_key && form.azure_region && form.language
+					? 'Configurado'
+					: 'Pendiente';
 	const fishState =
 		form.tts_provider === 'edge_tts'
 			? 'Gratuito (Listo)'
@@ -199,7 +201,7 @@ export function useSettingsPanel() {
 		setForm((current) => ({ ...current, conversation_memory_enabled: enabled }));
 	}, []);
 
-	const updateSttProvider = useCallback((value: 'azure' | 'browser') => {
+	const updateSttProvider = useCallback((value: 'azure' | 'browser' | 'local') => {
 		storeSttProvider(value);
 		setForm((current) => ({
 			...current,

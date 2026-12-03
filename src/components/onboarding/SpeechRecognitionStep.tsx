@@ -53,6 +53,12 @@ export function SpeechRecognitionStep({ payload }: StepProps) {
 					selected={provider === 'azure'}
 					onClick={() => void update({ sttProvider: 'azure', language: data.language ?? 'es-ES' })}
 				/>
+				<OnboardingSelectableCard
+					title='Whisper local'
+					description='Transcribe en este dispositivo. Descarga el modelo una vez; usa WebGPU o CPU.'
+					selected={provider === 'local'}
+					onClick={() => void update({ sttProvider: 'local', language: data.language ?? 'es-ES' })}
+				/>
 			</fieldset>
 			<SettingsDropdownField
 				label='Idioma en el que hablarás'
@@ -76,6 +82,18 @@ export function SpeechRecognitionStep({ payload }: StepProps) {
 						En el estudio, inicia Servicio de emisión y pulsa el micrófono del dock para hablar con
 						Sandy. El navegador te pedirá permiso al usarlo. No solicitamos el micrófono en este
 						paso.
+					</p>
+				</div>
+			) : provider === 'local' ? (
+				<div className='space-y-3 text-sm leading-relaxed'>
+					<p>
+						El audio se procesa en el dispositivo y no se envía a SandyCore. El texto reconocido sí
+						se envía al proveedor de IA configurado. El primer uso requiere conexión para descargar
+						el modelo; luego se conserva en la caché del navegador.
+					</p>
+					<p className='text-muted-foreground'>
+						En el estudio, inicia el servicio y activa el micrófono del dock. El navegador
+						solicitará permiso para usarlo.
 					</p>
 				</div>
 			) : (

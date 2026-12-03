@@ -66,9 +66,10 @@ export function getMissingVoiceRequirements({
 	}
 
 	const isSpeechConfigured =
-		sttProvider === 'browser'
+		sttProvider === 'local' ||
+		(sttProvider === 'browser'
 			? browserSupportsSpeechRecognition
-			: hasValue(settings?.azure_speech_key) && hasValue(settings?.azure_region);
+			: hasValue(settings?.azure_speech_key) && hasValue(settings?.azure_region));
 
 	if (!isSpeechConfigured) {
 		missing.push({

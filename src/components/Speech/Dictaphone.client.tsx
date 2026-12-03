@@ -14,6 +14,7 @@ import { getStoredAiProvider } from '@/lib/ai-provider';
 import { AudioQueueManager } from '@/lib/audioQueueSingleton';
 import { resolveLocalAiSettings } from '@/lib/local-ai-config';
 import { createLocalSpeechDetector } from '@/lib/localSpeechDetector';
+import { LocalSttClient, type LocalSttStatus } from '@/lib/localSttClient';
 import { trackAiResponseSucceeded } from '@/lib/posthog-activation';
 import { speakTextStream } from '@/lib/speechPipeline';
 import { getStoredSttProvider } from '@/lib/stt-provider';
@@ -43,6 +44,9 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 	const turnGenerationRef = useRef(0);
 	const speechDetectedRef = useRef(false);
 	const localVadRef = useRef<Awaited<ReturnType<typeof createLocalSpeechDetector>> | null>(null);
+	const localSttRef = useRef<LocalSttClient | null>(null);
+	const localSttGenerationRef = useRef(0);
+	const onLocalAudioRef = useRef<(audio: Float32Array) => void>(() => undefined);
 	const vadInitRef = useRef<Promise<void> | null>(null);
 	const vadGenerationRef = useRef(0);
 	const { addMessage } = useMessages();
@@ -59,18 +63,28 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 	} = useServiceStatus();
 	const { report: reportVoiceError, reset: resetVoiceErrors } = useVoiceErrorReporter();
 	const effectiveSttProvider = getStoredSttProvider() ?? settings?.stt_provider ?? 'azure';
+	const sttProviderRef = useRef(effectiveSttProvider);
+	sttProviderRef.current = effectiveSttProvider;
 	const effectiveAiProvider = getStoredAiProvider() ?? settings?.ai_provider ?? 'gemini';
 	// Espejo en estado de `shouldListen`: el módulo conserva la intención entre
 	// montajes, pero React necesita un estado para repintar el icono.
 	const [micEnabled, setMicEnabled] = useState(shouldListen);
 	const [missingRequirements, setMissingRequirements] = useState<VoiceRequirement[]>([]);
 	const [isSetupDialogOpen, setIsSetupDialogOpen] = useState(false);
+	const [localSttStatus, setLocalSttStatus] = useState<LocalSttStatus>('ready');
+	const [localSttDetail, setLocalSttDetail] = useState('Whisper local');
+	const [localTranscript, setLocalTranscript] = useState('');
 
 	useEffect(() => {
 		if (effectiveSttProvider === 'browser') {
 			(
 				SpeechRecognition as typeof SpeechRecognition & { removePolyfill: () => void }
 			).removePolyfill();
+			return;
+		}
+
+		if (effectiveSttProvider === 'local') {
+			void SpeechRecognition.stopListening();
 			return;
 		}
 
@@ -150,7 +164,9 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 		vadInitRef.current = (async () => {
 			let detector: Awaited<ReturnType<typeof createLocalSpeechDetector>> | null = null;
 			try {
-				detector = await createLocalSpeechDetector(stopSpeechOnVoice);
+				detector = await createLocalSpeechDetector(stopSpeechOnVoice, (audio) => {
+					if (sttProviderRef.current === 'local') onLocalAudioRef.current(audio);
+				});
 				if (generation !== vadGenerationRef.current) {
 					await detector.destroy();
 					return;
@@ -161,12 +177,18 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 				if (detector) await detector.destroy().catch(() => undefined);
 				if (generation === vadGenerationRef.current) {
 					console.error('VAD local no disponible; se mantiene la detección del STT:', error);
+					if (effectiveSttProvider === 'local') {
+						setLocalSttStatus('error');
+						setLocalSttDetail(
+							'No se pudo activar el micrófono local. Revisa los permisos del navegador.',
+						);
+					}
 				}
 			} finally {
 				if (generation === vadGenerationRef.current) vadInitRef.current = null;
 			}
 		})();
-	}, [stopSpeechOnVoice]);
+	}, [effectiveSttProvider, stopSpeechOnVoice]);
 
 	// Corta TTS y generación en cuanto aparece una hipótesis parcial del STT;
 	// no espera a que la frase se finalice ni a que venza el debounce de silencio.
@@ -179,134 +201,170 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 		}
 	}, [interimTranscript, stopSpeechOnVoice]);
 
-	const sendTranscript = useCallback(async () => {
-		const pending = transcriptRef.current.trim();
-		if (!pending || isSendingRef.current) {
-			return;
-		}
-
-		// Se limpia ANTES de enviar: si la petición falla, el texto no puede
-		// quedarse pegado y reenviarse acumulado en el siguiente intento.
-		// Con `continuous: true` el transcript se acumula hasta que se resetea.
-		isSendingRef.current = true;
-		const turnGeneration = turnGenerationRef.current;
-		const turnController = new AbortController();
-		turnControllerRef.current = turnController;
-		resetTranscript();
-		transcriptRef.current = '';
-
-		resetVoiceErrors();
-		const vtuberName = settings?.persona_profile?.name?.trim() || 'Sandy';
-		let reactionEmotionTask: Promise<boolean> | null = null;
-
-		try {
-			addMessage({
-				type: 'transcription',
-				content: `Transcripción: ${pending}`,
-				timestamp: new Date().toISOString(),
-			});
-
-			const localAi = resolveLocalAiSettings(settings ?? null);
-			const interactionStartedAt = performance.now();
-			let llmLatencyMs: number | undefined;
-			let ttsGenerationMs = 0;
-			const ttsProvider = getStoredTtsProvider();
-			const stream = streamAiResponse({
-				provider: getStoredAiProvider() ?? settings?.ai_provider ?? 'gemini',
-				message: pending,
-				source: 'microphone',
-				signal: turnController.signal,
-				local: { baseUrl: localAi.baseUrl, model: localAi.model },
-				onReaction: ({ reaction, emotion }) => {
-					reactionEmotionTask = sendAvatarPayload({
-						type: 'reaction',
-						reaction,
-						emotion: emotion ?? undefined,
-					});
-				},
-			});
-
-			if (settings?.feature_flags?.voice_replies === false) {
-				// Sin voz no hay nada que trocear: se consume el flujo y se vuelca a texto.
-				let text = '';
-				for await (const delta of stream) {
-					text += delta;
-				}
-				llmLatencyMs = performance.now() - interactionStartedAt;
-				trackAiResponseSucceeded(text, effectiveAiProvider, 'text', 'microphone', {
-					llmLatencyMs,
-					totalLatencyMs: llmLatencyMs,
-				});
-				addMessage({
-					type: 'transcription',
-					content: `${vtuberName}: ${text}`,
-					timestamp: new Date().toISOString(),
-				});
+	const sendTranscript = useCallback(
+		async (recognizedText?: string) => {
+			const pending = (recognizedText ?? transcriptRef.current).trim();
+			if (!pending || isSendingRef.current) {
 				return;
 			}
 
-			// El audio de cada frase se pide en cuanto la frase está completa, sin
-			// esperar al final de la respuesta. Con el modelo local esto arranca la
-			// voz mientras el modelo sigue generando.
-			const fullText = await speakTextStream(stream, {
-				signal: turnController.signal,
-				fish: {
-					apiKey: settings?.fish_audio_key ?? '',
-					voiceId: settings?.voice_id ?? '',
-				},
-				onTextComplete: (_text, durationMs) => {
-					llmLatencyMs = durationMs;
-				},
-				onSynthesisDuration: (durationMs) => {
-					ttsGenerationMs += durationMs;
-				},
-				onSegmentError: (segment, error) => reportVoiceError(segment, error, ttsProvider),
-			});
+			// Se limpia ANTES de enviar: si la petición falla, el texto no puede
+			// quedarse pegado y reenviarse acumulado en el siguiente intento.
+			// Con `continuous: true` el transcript se acumula hasta que se resetea.
+			isSendingRef.current = true;
+			const turnGeneration = turnGenerationRef.current;
+			const turnController = new AbortController();
+			turnControllerRef.current = turnController;
+			resetTranscript();
+			transcriptRef.current = '';
+			setLocalTranscript('');
 
-			// Éxito de generación de texto; un fallo de TTS se reporta por separado.
-			trackAiResponseSucceeded(fullText, effectiveAiProvider, 'voice', 'microphone', {
-				llmLatencyMs,
-				ttsGenerationMs,
-				totalLatencyMs: performance.now() - interactionStartedAt,
-				ttsProvider,
-			});
-			addMessage({
-				type: 'transcription',
-				content: `${vtuberName}: ${fullText}`,
-				timestamp: new Date().toISOString(),
-			});
-		} catch (error) {
-			if (turnController.signal.aborted) return;
-			console.error('Error al obtener respuesta de audio:', error);
-			// El backend devuelve un código estable; el texto sale del catálogo
-			// local para que el usuario sepa qué hacer, no solo que falló.
-			toast.error(getAiErrorMessage(error));
-			posthog.capture('ai_request_failed', {
-				code: getAiErrorCode(error),
-				provider: effectiveAiProvider,
-				mode: settings?.feature_flags?.voice_replies === false ? 'text' : 'voice',
-				interaction_type: 'microphone',
-			});
-		} finally {
-			if (reactionEmotionTask) {
-				await Promise.resolve(reactionEmotionTask).catch((error) => {
-					console.error('No se pudo procesar la expresión de reacción:', error);
+			resetVoiceErrors();
+			const vtuberName = settings?.persona_profile?.name?.trim() || 'Sandy';
+			let reactionEmotionTask: Promise<boolean> | null = null;
+
+			try {
+				addMessage({
+					type: 'transcription',
+					content: `Transcripción: ${pending}`,
+					timestamp: new Date().toISOString(),
+				});
+
+				const localAi = resolveLocalAiSettings(settings ?? null);
+				const interactionStartedAt = performance.now();
+				let llmLatencyMs: number | undefined;
+				let ttsGenerationMs = 0;
+				const ttsProvider = getStoredTtsProvider();
+				const stream = streamAiResponse({
+					provider: getStoredAiProvider() ?? settings?.ai_provider ?? 'gemini',
+					message: pending,
+					source: 'microphone',
+					signal: turnController.signal,
+					local: { baseUrl: localAi.baseUrl, model: localAi.model },
+					onReaction: ({ reaction, emotion }) => {
+						reactionEmotionTask = sendAvatarPayload({
+							type: 'reaction',
+							reaction,
+							emotion: emotion ?? undefined,
+						});
+					},
+				});
+
+				if (settings?.feature_flags?.voice_replies === false) {
+					// Sin voz no hay nada que trocear: se consume el flujo y se vuelca a texto.
+					let text = '';
+					for await (const delta of stream) {
+						text += delta;
+					}
+					llmLatencyMs = performance.now() - interactionStartedAt;
+					trackAiResponseSucceeded(text, effectiveAiProvider, 'text', 'microphone', {
+						llmLatencyMs,
+						totalLatencyMs: llmLatencyMs,
+					});
+					addMessage({
+						type: 'transcription',
+						content: `${vtuberName}: ${text}`,
+						timestamp: new Date().toISOString(),
+					});
+					return;
+				}
+
+				// El audio de cada frase se pide en cuanto la frase está completa, sin
+				// esperar al final de la respuesta. Con el modelo local esto arranca la
+				// voz mientras el modelo sigue generando.
+				const fullText = await speakTextStream(stream, {
+					signal: turnController.signal,
+					fish: {
+						apiKey: settings?.fish_audio_key ?? '',
+						voiceId: settings?.voice_id ?? '',
+					},
+					onTextComplete: (_text, durationMs) => {
+						llmLatencyMs = durationMs;
+					},
+					onSynthesisDuration: (durationMs) => {
+						ttsGenerationMs += durationMs;
+					},
+					onSegmentError: (segment, error) => reportVoiceError(segment, error, ttsProvider),
+				});
+
+				// Éxito de generación de texto; un fallo de TTS se reporta por separado.
+				trackAiResponseSucceeded(fullText, effectiveAiProvider, 'voice', 'microphone', {
+					llmLatencyMs,
+					ttsGenerationMs,
+					totalLatencyMs: performance.now() - interactionStartedAt,
+					ttsProvider,
+				});
+				addMessage({
+					type: 'transcription',
+					content: `${vtuberName}: ${fullText}`,
+					timestamp: new Date().toISOString(),
+				});
+			} catch (error) {
+				if (turnController.signal.aborted) return;
+				console.error('Error al obtener respuesta de audio:', error);
+				// El backend devuelve un código estable; el texto sale del catálogo
+				// local para que el usuario sepa qué hacer, no solo que falló.
+				toast.error(getAiErrorMessage(error));
+				posthog.capture('ai_request_failed', {
+					code: getAiErrorCode(error),
+					provider: effectiveAiProvider,
+					mode: settings?.feature_flags?.voice_replies === false ? 'text' : 'voice',
+					interaction_type: 'microphone',
+				});
+			} finally {
+				if (reactionEmotionTask) {
+					await Promise.resolve(reactionEmotionTask).catch((error) => {
+						console.error('No se pudo procesar la expresión de reacción:', error);
+					});
+				}
+				if (turnGenerationRef.current === turnGeneration) {
+					isSendingRef.current = false;
+					turnControllerRef.current = null;
+				}
+			}
+		},
+		[
+			addMessage,
+			resetTranscript,
+			settings,
+			effectiveAiProvider,
+			reportVoiceError,
+			resetVoiceErrors,
+			sendAvatarPayload,
+		],
+	);
+
+	const transcribeLocalAudio = useCallback(
+		async (audio: Float32Array) => {
+			if (localSttStatus === 'error') return;
+			const generation = localSttGenerationRef.current;
+			if (!localSttRef.current) {
+				localSttRef.current = new LocalSttClient((status, detail) => {
+					setLocalSttStatus(status);
+					if (detail) setLocalSttDetail(detail);
 				});
 			}
-			if (turnGenerationRef.current === turnGeneration) {
-				isSendingRef.current = false;
-				turnControllerRef.current = null;
+			try {
+				const recognized = (
+					await localSttRef.current.transcribe(audio, settings?.language || 'es-ES')
+				).trim();
+				if (!recognized) return;
+				setLocalTranscript(recognized);
+				transcriptRef.current = recognized;
+				await sendTranscript(recognized);
+			} catch (error) {
+				if (generation !== localSttGenerationRef.current) return;
+				console.error('Falló la transcripción local:', error);
+				setLocalSttStatus('error');
+				setLocalSttDetail(
+					'No se pudo transcribir localmente. Revisa la conexión para descargar Whisper.',
+				);
+				toast.error('No se pudo transcribir con Whisper local');
 			}
-		}
-	}, [
-		addMessage,
-		resetTranscript,
-		settings,
-		effectiveAiProvider,
-		reportVoiceError,
-		resetVoiceErrors,
-		sendAvatarPayload,
-	]);
+		},
+		[localSttStatus, sendTranscript, settings?.language],
+	);
+	onLocalAudioRef.current = transcribeLocalAudio;
 
 	// El handle vive en un ref, no en estado: resetSilenceTimer se dispara en
 	// cada palabra reconocida, mucho más rápido de lo que React re-renderiza.
@@ -324,21 +382,23 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 
 	useEffect(() => {
 		return () => {
+			localSttGenerationRef.current += 1;
 			if (silenceTimerRef.current) {
 				clearTimeout(silenceTimerRef.current);
 			}
 			stopLocalVad();
+			localSttRef.current?.destroy();
+			localSttRef.current = null;
 		};
 	}, [stopLocalVad]);
 
-	const startListening = useCallback(
-		() =>
-			SpeechRecognition.startListening({
-				continuous: true,
-				language: settings?.language || 'es-ES',
-			}),
-		[settings?.language],
-	);
+	const startListening = useCallback(() => {
+		if (effectiveSttProvider === 'local') return;
+		return SpeechRecognition.startListening({
+			continuous: true,
+			language: settings?.language || 'es-ES',
+		});
+	}, [effectiveSttProvider, settings?.language]);
 
 	// Cuando la pestaña pasa a segundo plano el navegador corta el reconocimiento.
 	// react-speech-recognition intenta reiniciarlo solo, pero si ese `start()` falla
@@ -356,17 +416,37 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 	}, []);
 
 	const resumeListeningIfNeeded = useCallback(() => {
-		if (!shouldListen || document.visibilityState !== 'visible') {
+		if (
+			!shouldListen ||
+			document.visibilityState !== 'visible' ||
+			effectiveSttProvider === 'local'
+		) {
 			return;
 		}
 		void startListening();
-	}, [startListening]);
+	}, [effectiveSttProvider, startListening]);
+
+	useEffect(() => {
+		if (shouldListen && effectiveSttProvider !== 'local') void startListening();
+		if (effectiveSttProvider !== 'local') {
+			localSttGenerationRef.current += 1;
+			localSttRef.current?.destroy();
+			localSttRef.current = null;
+			setLocalSttStatus('ready');
+			setLocalSttDetail('Whisper local');
+		}
+	}, [effectiveSttProvider, startListening]);
 
 	useEffect(() => {
 		if (micEnabled && serviceRunning) {
 			startLocalVad();
 		} else {
 			stopLocalVad();
+			localSttGenerationRef.current += 1;
+			localSttRef.current?.destroy();
+			localSttRef.current = null;
+			setLocalSttStatus('ready');
+			setLocalSttDetail('Whisper local');
 		}
 	}, [micEnabled, serviceRunning, startLocalVad, stopLocalVad]);
 
@@ -389,6 +469,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 		// corte de red.
 		if (serviceLoaded && !serviceError && !serviceRunning && micEnabled) {
 			stopLocalVad();
+			localSttGenerationRef.current += 1;
 			SpeechRecognition.stopListening();
 			resetTranscript();
 			setMicEnabled(false);
@@ -436,13 +517,14 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 
 			setListenIntent(true);
 			startLocalVad();
-			void startListening();
+			if (effectiveSttProvider !== 'local') void startListening();
 			posthog.capture('voice_recognition_toggled', {
 				enabled: true,
 				provider: effectiveSttProvider,
 			});
 			toast.success('Reconocimiento de voz activado');
 		} else {
+			localSttGenerationRef.current += 1;
 			if (silenceTimerRef.current) {
 				clearTimeout(silenceTimerRef.current);
 				silenceTimerRef.current = null;
@@ -451,6 +533,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 			stopLocalVad();
 			setListenIntent(false);
 			void SpeechRecognition.stopListening();
+			setLocalTranscript('');
 			posthog.capture('voice_recognition_toggled', {
 				enabled: false,
 				provider: effectiveSttProvider,
@@ -461,7 +544,8 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 	};
 
 	if (variant === 'tile') {
-		const isListening = micEnabled && listening;
+		const isListening =
+			micEnabled && (effectiveSttProvider === 'local' ? localSttStatus !== 'error' : listening);
 		const pillTone = !micEnabled
 			? 'border-border bg-background text-muted-foreground'
 			: isListening
@@ -523,7 +607,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 									? isListening
 										? 'Escuchando tu voz... di algo en directo para hablar con Sandy.'
 										: 'Reanudando el reconocimiento de audio...'
-									: browserSupportsSpeechRecognition
+									: effectiveSttProvider !== 'browser' || browserSupportsSpeechRecognition
 										? 'Activa el micrófono para hablar con Sandy por voz en tu stream.'
 										: 'Tu navegador no tiene soporte para reconocimiento de voz.'}
 							</p>
@@ -534,7 +618,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 						<Button
 							type='button'
 							onClick={() => handleSpeechToggle(!micEnabled)}
-							disabled={!browserSupportsSpeechRecognition}
+							disabled={effectiveSttProvider === 'browser' && !browserSupportsSpeechRecognition}
 							className={cn(
 								'h-9 w-full rounded-lg font-sans font-semibold text-xs transition-all',
 								micEnabled
@@ -556,7 +640,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 		);
 	}
 
-	if (!browserSupportsSpeechRecognition) {
+	if (effectiveSttProvider === 'browser' && !browserSupportsSpeechRecognition) {
 		return null;
 	}
 
@@ -574,13 +658,16 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 						<SwitchComponent checked={micEnabled} onCheckedChange={handleSpeechToggle} />
 					</div>
 				</div>
-				{transcript && (
+				{(effectiveSttProvider === 'local' ? localTranscript : transcript) && (
 					<div className='flex flex-row gap-2 rounded-2xl border border-[#8B5CF6]/20 bg-card px-3 py-2 text-card-foreground'>
 						<span className='shrink-0 text-muted-foreground'>Transcripción:</span>
 						<TypingAnimation className='font-normal text-base text-foreground'>
-							{transcript}
+							{effectiveSttProvider === 'local' ? localTranscript : transcript}
 						</TypingAnimation>
 					</div>
+				)}
+				{effectiveSttProvider === 'local' && micEnabled && (
+					<p className='px-2 text-muted-foreground text-xs'>{localSttDetail}</p>
 				)}
 			</div>
 			<VoiceSetupDialog

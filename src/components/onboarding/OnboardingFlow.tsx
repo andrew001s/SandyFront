@@ -32,7 +32,9 @@ export function onboardingDataFromSettings(settings: SettingsPayload): Onboardin
 				? settings.tts_provider
 				: undefined,
 		sttProvider:
-			settings.stt_provider === 'browser' || settings.stt_provider === 'azure'
+			settings.stt_provider === 'browser' ||
+			settings.stt_provider === 'azure' ||
+			settings.stt_provider === 'local'
 				? settings.stt_provider
 				: undefined,
 		azureSpeechKey: settings.azure_speech_key,

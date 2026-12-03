@@ -40,7 +40,12 @@ export function PipelineConstellation() {
 		{
 			id: 'mic',
 			label: 'Escucha micro',
-			value: settings?.stt_provider === 'browser' ? 'Navegador' : 'Azure Speech',
+			value:
+				settings?.stt_provider === 'local'
+					? 'Whisper local'
+					: settings?.stt_provider === 'browser'
+						? 'Navegador'
+						: 'Azure Speech',
 			icon: <Mic size={14} />,
 			active: isRunning,
 			idle: !isRunning,
