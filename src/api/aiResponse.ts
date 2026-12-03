@@ -4,13 +4,27 @@ import {
 	streamLocalCompletion,
 } from '@/api/localAi';
 import { fetchLocalAiContext } from '@/api/localAiContext';
-import { classifyLocalMessage, executeLocalOrder, fetchLocalStats } from '@/api/localOrders';
+import {
+	classifyLocalMessage,
+	executeLocalOrder,
+	fetchLocalStats,
+	parseIntent,
+} from '@/api/localOrders';
 import { type AvatarReactionDecision, streamResponseGemini } from '@/api/streamGemini';
 import type { AiProvider } from '@/lib/ai-provider';
 import { getStoredLocalAiMode } from '@/lib/local-ai-config';
 import { buildLocalBrowserPrompt } from '@/lib/localAiPrompt';
 import { streamLocalBrowserAi } from '@/lib/localBrowserAi';
 import { getStoredLocalBrowserModel } from '@/lib/localBrowserModels';
+
+const LOCAL_ACTION_CUE =
+	/\b(cambia(?:r)?|pon(?:er)?|actualiza(?:r)?|activa(?:r)?|desactiva(?:r)?|habilita(?:r)?|deshabilita(?:r)?|clip|recorta(?:r)?|modo lento|solo seguidores|solo suscriptores|solo emotes)\b/i;
+const LOCAL_STATS_CUE =
+	/\b(stats?|estad[ií]stic\w*|viewers?|espectadores?|seguidores?|suscriptores?|subs|bits|donaciones?|raids?)\b/i;
+
+function mayBeLocalActionOrStats(message: string): boolean {
+	return LOCAL_ACTION_CUE.test(message) || LOCAL_STATS_CUE.test(message);
+}
 
 export type AiStreamRequest = {
 	provider: AiProvider;
@@ -52,15 +66,46 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 				);
 			}
 
+			let systemPrompt = context.systemPrompt;
+			let message = request.message;
+			const modelId = getStoredLocalBrowserModel();
+			if (request.source !== 'microphone' && mayBeLocalActionOrStats(request.message)) {
+				request.onLocalStatus?.('Revisando si el mensaje pide una acción del canal…');
+				let classification = '';
+				try {
+					for await (const delta of streamLocalBrowserAi(
+						buildLocalBrowserPrompt(context.prompts.assist, 'structured'),
+						request.message,
+						request.signal,
+						request.onLocalStatus,
+						modelId,
+						'strict',
+						context.stop,
+					)) {
+						classification += delta;
+						if (classification.length > 600) break;
+					}
+				} catch (error) {
+					if (request.signal?.aborted) throw error;
+					console.error('No se pudo clasificar la petición del modelo WebGPU:', error);
+				}
+
+				const intent = parseIntent(classification);
+				if (intent.type === 'orden') {
+					await executeLocalOrder(intent, request.signal);
+					systemPrompt = context.prompts.vtuber || context.systemPrompt;
+				} else if (intent.type === 'statistics') {
+					message = await fetchLocalStats(request.signal);
+					systemPrompt = context.prompts.statistics || context.systemPrompt;
+				}
+			}
+
 			yield* streamLocalBrowserAi(
-				buildLocalBrowserPrompt(
-					context.systemPrompt,
-					request.source === 'microphone' ? 'voice' : 'chat',
-				),
-				request.message,
+				buildLocalBrowserPrompt(systemPrompt, request.source === 'microphone' ? 'voice' : 'chat'),
+				message,
 				request.signal,
 				request.onLocalStatus,
-				getStoredLocalBrowserModel(),
+				modelId,
 				request.source === 'microphone' ? 'voice' : 'chat',
 				context.stop,
 			);
