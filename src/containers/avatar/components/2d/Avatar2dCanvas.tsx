@@ -18,7 +18,10 @@ import {
 	type AutomaticReactionSelection,
 	AutomaticReactionsCard,
 } from '@/containers/avatar/components/AutomaticReactionsCard';
-import { CaptionsOverlayButton } from '@/containers/avatar/components/common/CaptionsOverlayButton';
+import {
+	CaptionsOverlayButton,
+	SpeechCaptionsLayer,
+} from '@/containers/avatar/components/common/CaptionsOverlayButton';
 import {
 	type StudioActiveTool,
 	StudioDock,
@@ -378,6 +381,7 @@ export function Avatar2dCanvas({
 				>
 					{/* Capa de fondo */}
 					{!externalAvatar && renderBackgroundLayer()}
+					{!externalAvatar && <SpeechCaptionsLayer editable />}
 					{/* Renderizador activo: PNGTuber o Live2D */}
 					{externalAvatar ? (
 						<div className='h-full overflow-y-auto overscroll-contain p-3 pb-24 md:pr-24 md:pb-3'>

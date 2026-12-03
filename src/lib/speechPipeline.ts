@@ -4,6 +4,7 @@ import { getVoiceLocal } from '@/api/fetchLocalTts';
 import { AudioQueueManager } from '@/lib/audioQueueSingleton';
 import { createSentenceChunker } from '@/lib/sentenceChunker';
 import { speechDeduplicator } from '@/lib/speechDeduplicator';
+import { cleanSpeechText } from '@/lib/speechText';
 import {
 	type EdgeTtsConfig,
 	type LocalTtsConfig,
@@ -58,11 +59,7 @@ const createLimiter = (limit: number) => {
  * para que los motores TTS lean el texto con naturalidad y sin deletrear símbolos.
  */
 export function cleanSegmentForSpeech(text: string): string {
-	return text
-		.replace(
-			/\[\[\s*REACTION\s*:\s*(?:yes|no|none|happy|sad|angry|surprised|excited|sleepy|thinking|confused|shy)\s*\]\]/gi,
-			'',
-		)
+	return cleanSpeechText(text)
 		.replace(/\*\*([^*]+)\*\*/g, '$1')
 		.replace(/\*([^*]+)\*/g, '$1')
 		.replace(/__([^_]+)__/g, '$1')

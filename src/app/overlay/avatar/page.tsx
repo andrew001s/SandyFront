@@ -1,5 +1,6 @@
 'use client';
 
+import { SpeechCaptionsLayer } from '@/containers/avatar/components/common/CaptionsOverlayButton';
 import { SupportWatermark } from '@/containers/avatar/components/common/SupportWatermark';
 
 import {
@@ -125,6 +126,7 @@ export default function AvatarOverlayPage() {
 				className='relative z-10 block h-full w-full'
 				style={{ background: 'transparent' }}
 			/>
+			<SpeechCaptionsLayer />
 			<SupportWatermark />
 		</main>
 	);

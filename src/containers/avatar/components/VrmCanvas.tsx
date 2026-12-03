@@ -10,7 +10,10 @@ import {
 	type AutomaticReactionSelection,
 	AutomaticReactionsCard,
 } from '@/containers/avatar/components/AutomaticReactionsCard';
-import { CaptionsOverlayButton } from '@/containers/avatar/components/common/CaptionsOverlayButton';
+import {
+	CaptionsOverlayButton,
+	SpeechCaptionsLayer,
+} from '@/containers/avatar/components/common/CaptionsOverlayButton';
 import {
 	type StudioActiveTool,
 	StudioDock,
@@ -464,6 +467,7 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 				>
 					{/* Capa de Fondo (Presets / Color / Imagen) */}
 					{renderBackgroundLayer()}
+					<SpeechCaptionsLayer editable />
 					{/* Canvas WebGL Three.js a 60 FPS */}
 					<canvas
 						ref={canvasRef}

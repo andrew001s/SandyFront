@@ -29,7 +29,7 @@ import {
 
 export const WatermarkPermissionContext = createContext(false);
 export const useWatermarkFree = () => useContext(WatermarkPermissionContext);
-type OverlayPath = '/overlay/avatar' | '/overlay/avatar2d' | '/overlay/captions';
+type OverlayPath = '/overlay/avatar' | '/overlay/avatar2d';
 type PurchaseContext = {
 	ownerId: string | null | undefined;
 	status: SupportStatus | null;
@@ -224,7 +224,7 @@ export function SupportPurchaseProvider({ children }: { children: ReactNode }) {
 			notifyOverlaySupport(overlayChannel.current);
 		},
 		createOverlayUrl: async (path) => {
-			if (!['/overlay/avatar', '/overlay/avatar2d', '/overlay/captions'].includes(path))
+			if (!['/overlay/avatar', '/overlay/avatar2d'].includes(path))
 				throw new Error('Fuente OBS desconocida.');
 			const url = new URL(path, window.location.origin);
 			const { token, expectedOwner } = await authenticated();
