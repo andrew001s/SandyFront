@@ -25,6 +25,7 @@ import {
 	cancelLocalBrowserAiPreparation,
 	clearAllLocalBrowserModelCaches,
 	clearLocalBrowserModelCache,
+	getLocalBrowserModelCacheStatus,
 	prepareLocalBrowserAi,
 	streamLocalBrowserAi,
 } from '@/lib/localBrowserAi';
@@ -110,6 +111,10 @@ export function AiProviderSection({
 		null,
 	);
 	const [storageRefresh, setStorageRefresh] = useState(0);
+	const [cachedModelIds, setCachedModelIds] = useState<string[]>([]);
+	const [failedCacheModelIds, setFailedCacheModelIds] = useState<string[]>([]);
+	const [isCheckingModelCache, setIsCheckingModelCache] = useState(false);
+	const [cacheInventoryError, setCacheInventoryError] = useState('');
 	const modelTestController = useRef<AbortController | null>(null);
 	const localWebGpuSelected = form.ai_provider === 'local' && localAiMode === 'webgpu';
 	const selectedBrowserModel = getLocalBrowserModel(browserModelId);
@@ -205,6 +210,42 @@ export function AiProviderSection({
 			document.removeEventListener('visibilitychange', refreshWhenVisible);
 		};
 	}, [storageRefresh]);
+
+	useEffect(() => {
+		if (!localWebGpuSelected) return;
+		let active = true;
+		const refresh = () => {
+			setIsCheckingModelCache(true);
+			setCacheInventoryError('');
+			void getLocalBrowserModelCacheStatus()
+				.then((status) => {
+					if (!active) return;
+					setCachedModelIds(status.cachedModelIds);
+					setFailedCacheModelIds(status.failedModelIds);
+				})
+				.catch((error: unknown) => {
+					if (active) {
+						setCacheInventoryError(
+							error instanceof Error ? error.message : 'No se pudo consultar la caché local.',
+						);
+					}
+				})
+				.finally(() => {
+					if (active) setIsCheckingModelCache(false);
+				});
+		};
+		const refreshWhenVisible = () => {
+			if (document.visibilityState === 'visible') refresh();
+		};
+		refresh();
+		window.addEventListener('focus', refresh);
+		document.addEventListener('visibilitychange', refreshWhenVisible);
+		return () => {
+			active = false;
+			window.removeEventListener('focus', refresh);
+			document.removeEventListener('visibilitychange', refreshWhenVisible);
+		};
+	}, [localWebGpuSelected, storageRefresh]);
 
 	useEffect(() => () => modelTestController.current?.abort(), []);
 
@@ -764,6 +805,44 @@ export function AiProviderSection({
 										)}
 										{isClearingAllBrowserModels ? 'Eliminando…' : 'Eliminar todas'}
 									</Button>
+								</div>
+								<div
+									className='space-y-2 rounded-xl border border-border/70 bg-background/40 p-3'
+									aria-live='polite'
+								>
+									<div className='flex items-center justify-between gap-3'>
+										<p className='font-medium text-sm'>Modelos guardados</p>
+										{isCheckingModelCache && (
+											<LoaderCircle className='size-3.5 animate-spin text-muted-foreground' />
+										)}
+									</div>
+									{cacheInventoryError ? (
+										<output className='text-muted-foreground text-xs'>{cacheInventoryError}</output>
+									) : cachedModelIds.length > 0 ? (
+										<div className='flex flex-wrap gap-1.5'>
+											{LOCAL_BROWSER_MODELS.filter((model) =>
+												cachedModelIds.includes(model.id),
+											).map((model) => (
+												<Badge key={model.id} variant='outline' className='text-xs'>
+													{model.name}
+												</Badge>
+											))}
+										</div>
+									) : !isCheckingModelCache && failedCacheModelIds.length === 0 ? (
+										<p className='text-muted-foreground text-xs'>
+											No hay descargas completas del catálogo.
+										</p>
+									) : null}
+									{failedCacheModelIds.length > 0 && (
+										<p className='text-muted-foreground text-xs'>
+											No se pudo comprobar:{' '}
+											{failedCacheModelIds
+												.map(
+													(id) => LOCAL_BROWSER_MODELS.find((model) => model.id === id)?.name ?? id,
+												)
+												.join(', ')}
+										</p>
+									)}
 								</div>
 							</div>
 						</TabsContent>

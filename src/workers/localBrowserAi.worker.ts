@@ -15,6 +15,7 @@ type RequestMessage =
 	  }
 	| { type: 'prepare'; id: number; modelId: string }
 	| { type: 'cancel-prepare'; id: number }
+	| { type: 'cache-status'; id: number }
 	| { type: 'clear-cache'; id: number; modelIds: string[] }
 	| { type: 'abort'; id: number };
 type LocalGenerator = {
@@ -370,6 +371,32 @@ self.onmessage = (event: MessageEvent<RequestMessage>) => {
 				}),
 			)
 			.finally(() => preparationControllers.delete(request.id));
+		return;
+	}
+	if (request.type === 'cache-status') {
+		void Promise.all(
+			LOCAL_BROWSER_MODELS.map(async (model) => {
+				try {
+					const cached = await ModelRegistry.is_pipeline_cached('text-generation', model.id, {
+						dtype: model.dtype,
+					});
+					return cached ? { cached: model.id } : null;
+				} catch {
+					return { failed: model.id };
+				}
+			}),
+		).then((results) =>
+			self.postMessage({
+				type: 'cache-status',
+				id: request.id,
+				cachedModelIds: results.flatMap((result) =>
+					result && 'cached' in result ? [result.cached] : [],
+				),
+				failedModelIds: results.flatMap((result) =>
+					result && 'failed' in result ? [result.failed] : [],
+				),
+			}),
+		);
 		return;
 	}
 	if (request.type === 'clear-cache') {

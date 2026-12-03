@@ -8,11 +8,17 @@ export type LocalBrowserCacheClearResult = {
 	failedModels: string[];
 };
 
+export type LocalBrowserModelCacheStatus = {
+	cachedModelIds: string[];
+	failedModelIds: string[];
+};
+
 type StreamEvent =
 	| { type: 'delta'; id: number; text: string }
 	| { type: 'done'; id: number }
 	| { type: 'prepared'; id: number; device: 'webgpu' | 'wasm' }
 	| { type: 'cancelled'; id: number; message: string }
+	| { type: 'cache-status'; id: number; cachedModelIds: string[]; failedModelIds: string[] }
 	| {
 			type: 'cache-cleared';
 			id: number;
@@ -49,11 +55,17 @@ type CacheClear = {
 	reject: (error: Error) => void;
 };
 
+type CacheInventory = {
+	resolve: (status: LocalBrowserModelCacheStatus) => void;
+	reject: (error: Error) => void;
+};
+
 let worker: Worker | null = null;
 let nextId = 1;
 const requests = new Map<number, StreamQueue>();
 const preparations = new Map<number, Preparation>();
 const cacheClears = new Map<number, CacheClear>();
+const cacheInventories = new Map<number, CacheInventory>();
 let preparationPromise: Promise<LocalBrowserAiRuntime> | null = null;
 let preparationModelId: string | null = null;
 let preparationId: number | null = null;
@@ -80,6 +92,20 @@ function getWorker(): Worker {
 				} else if (data.type === 'error') {
 					cacheClears.delete(data.id);
 					cacheClear.reject(new Error(data.message));
+				}
+				return;
+			}
+			const cacheInventory = cacheInventories.get(data.id);
+			if (cacheInventory) {
+				if (data.type === 'cache-status') {
+					cacheInventories.delete(data.id);
+					cacheInventory.resolve({
+						cachedModelIds: data.cachedModelIds,
+						failedModelIds: data.failedModelIds,
+					});
+				} else if (data.type === 'error') {
+					cacheInventories.delete(data.id);
+					cacheInventory.reject(new Error(data.message));
 				}
 				return;
 			}
@@ -126,6 +152,10 @@ function getWorker(): Worker {
 			cacheClear.reject(new Error(event.message || 'Falló el worker de IA local.'));
 		}
 		cacheClears.clear();
+		for (const cacheInventory of cacheInventories.values()) {
+			cacheInventory.reject(new Error(event.message || 'Falló el worker de IA local.'));
+		}
+		cacheInventories.clear();
 		worker?.terminate();
 		worker = null;
 	};
@@ -175,6 +205,16 @@ export function prepareLocalBrowserAi(
 export function cancelLocalBrowserAiPreparation(modelId?: string): void {
 	if (preparationId === null || (modelId && preparationModelId !== modelId)) return;
 	worker?.postMessage({ type: 'cancel-prepare', id: preparationId });
+}
+
+/** Reports which curated models are fully available in the current browser cache. */
+export function getLocalBrowserModelCacheStatus(): Promise<LocalBrowserModelCacheStatus> {
+	const id = nextId++;
+	const activeWorker = getWorker();
+	return new Promise<LocalBrowserModelCacheStatus>((resolve, reject) => {
+		cacheInventories.set(id, { resolve, reject });
+		activeWorker.postMessage({ type: 'cache-status', id });
+	});
 }
 
 /** Unloads an idle model and deletes only its Transformers.js browser cache. */
