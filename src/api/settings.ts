@@ -41,7 +41,8 @@ export type SettingsPayload = {
 	custom_banned_symbols?: string[];
 	custom_banned_links?: string[];
 	chunk_size?: number;
-	chat_trigger_mode?: 'batch' | 'command';
+	chat_trigger_mode?: 'batch' | 'command' | 'smart';
+	smart_chat?: { frequency?: number; cooldown?: number; deduplicate?: boolean; mentions?: boolean };
 	chat_command?: string;
 	onboarding_completed?: boolean;
 	conversation_memory_enabled?: boolean;

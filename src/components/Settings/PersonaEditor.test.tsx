@@ -4,6 +4,24 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { SandyCoreConfigPanel } from './SandyCoreConfigPanel';
+it('envía las preferencias inteligentes de la cuenta', async () => {
+	account.settings = {
+		chat_trigger_mode: 'smart',
+		smart_chat: { cooldown: 0, deduplicate: false },
+	};
+	render(<AccountPanel />);
+	fireEvent.click(screen.getByText('Guardar ajustes'));
+	await waitFor(() =>
+		expect(saveSettings).toHaveBeenCalledWith(
+			expect.objectContaining({
+				chat_trigger_mode: 'smart',
+				smart_chat: { cooldown: 0, deduplicate: false },
+			}),
+			{ token: 'token' },
+		),
+	);
+	account.settings = {};
+});
 it('lee una regla antigua en texto plano', async () => {
 	render(<Panel />);
 	await screen.findByText('Aún no guardaste perfiles.');

@@ -43,7 +43,10 @@ type AiProviderSectionProps = {
 	localAiMode: LocalAiMode;
 	browserSupportsWebGpu: boolean;
 	setOpenRouterModalOpen: (open: boolean) => void;
-	updateField: (field: keyof SettingsFormState, value: string) => void;
+	updateField: (
+		field: keyof SettingsFormState,
+		value: string | NonNullable<SettingsFormState['smart_chat']>,
+	) => void;
 	updateLocalAiMode: (value: LocalAiMode) => void;
 	onProviderChange: (value: AiProvider) => void;
 	updateChunkSize: (value: string) => void;
@@ -675,7 +678,79 @@ export function AiProviderSection({
 							<Terminal className='size-3.5' />
 							Por comando
 						</TabsTrigger>
+						<TabsTrigger value='smart' className='flex-1'>
+							Inteligente
+						</TabsTrigger>
 					</TabsList>
+					<TabsContent value='smart' className='space-y-4'>
+						<p className='text-muted-foreground text-sm'>
+							Sandy puede dejar pasar mensajes cuando no tenga nada que aportar.
+						</p>
+						<div className='flex items-center justify-between gap-3 text-sm'>
+							<Label htmlFor='mentions'>Priorizar menciones directas</Label>
+							<Switch
+								id='mentions'
+								checked={form.smart_chat?.mentions ?? true}
+								onCheckedChange={(value) =>
+									updateField('smart_chat', { ...form.smart_chat, mentions: value })
+								}
+							/>
+						</div>
+						<div className='flex items-center justify-between gap-3 text-sm'>
+							<Label htmlFor='deduplicate'>Evitar repeticiones</Label>
+							<Switch
+								id='deduplicate'
+								checked={form.smart_chat?.deduplicate ?? true}
+								onCheckedChange={(value) =>
+									updateField('smart_chat', { ...form.smart_chat, deduplicate: value })
+								}
+							/>
+						</div>
+						<label className='block text-sm'>
+							<span className='flex justify-between'>
+								Tiempo mínimo entre respuestas
+								<span className='text-muted-foreground tabular-nums'>
+									{form.smart_chat?.cooldown ?? 5} s
+								</span>
+							</span>
+							<input
+								type='range'
+								className='mt-2 w-full accent-primary'
+								aria-label='Tiempo mínimo entre respuestas'
+								min={0}
+								max={60}
+								value={form.smart_chat?.cooldown ?? 5}
+								onChange={(e) =>
+									updateField('smart_chat', {
+										...form.smart_chat,
+										cooldown: e.target.valueAsNumber,
+									})
+								}
+							/>
+						</label>
+						<label className='block text-sm'>
+							<span className='flex justify-between'>
+								Frecuencia de participación
+								<span className='text-muted-foreground tabular-nums'>
+									{form.smart_chat?.frequency ?? 50} %
+								</span>
+							</span>
+							<input
+								type='range'
+								className='mt-2 w-full accent-primary'
+								aria-label='Frecuencia de participación'
+								min={0}
+								max={100}
+								value={form.smart_chat?.frequency ?? 50}
+								onChange={(e) =>
+									updateField('smart_chat', {
+										...form.smart_chat,
+										frequency: e.target.valueAsNumber,
+									})
+								}
+							/>
+						</label>
+					</TabsContent>
 
 					<TabsContent value='batch'>
 						<div className='space-y-2 pt-3'>
