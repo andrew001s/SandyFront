@@ -1,4 +1,5 @@
 import { backendClient } from '@/api/backendClient';
+import type { PersonaProfile } from '@/lib/persona-profile';
 
 /** Los prompts que el backend compone y el navegador no puede reconstruir. */
 export type LocalAiPrompts = {
@@ -13,6 +14,7 @@ export type LocalAiPrompts = {
 };
 
 export type LocalAiContext = {
+	examples?: PersonaProfile['conversation_examples'];
 	/** Prompt listo para el `system` del modelo local: reglas, persona e historial. */
 	systemPrompt: string;
 	personaName: string;
@@ -24,6 +26,7 @@ export type LocalAiContext = {
 type ContextResponse = {
 	context?: {
 		system_prompt?: string;
+		conversation_examples?: PersonaProfile['conversation_examples'];
 		persona_name?: string;
 		stop?: string[];
 		history?: string;
@@ -49,6 +52,7 @@ export async function fetchLocalAiContext(signal?: AbortSignal): Promise<LocalAi
 
 	return {
 		systemPrompt: context.system_prompt ?? '',
+		examples: context.conversation_examples,
 		personaName: context.persona_name ?? '',
 		stop: context.stop ?? [],
 		history: context.history ?? '',

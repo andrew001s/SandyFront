@@ -20,6 +20,7 @@ import { getStoredLocalAiMode, resolveLocalAiSettings } from '@/lib/local-ai-con
 import { buildLocalBrowserPrompt } from '@/lib/localAiPrompt';
 import { streamLocalBrowserAi } from '@/lib/localBrowserAi';
 import { getStoredLocalBrowserModel } from '@/lib/localBrowserModels';
+import { withExamples } from '@/lib/personaExamples';
 import { trackAiResponseSucceeded } from '@/lib/posthog-activation';
 import { speakTextStream } from '@/lib/speechPipeline';
 import { cleanSpeechText } from '@/lib/speechText';
@@ -97,11 +98,20 @@ export function useLocalAiRelay(): void {
 
 		const streamLocalModel = (
 			message: string,
-			systemPrompt: string,
+			basePrompt: string,
 			kind: 'voice' | 'chat' | 'reaction' | 'speech' | 'structured' | 'moderation' = 'chat',
 			stop: string[] = [],
-		) =>
-			localAiMode === 'webgpu'
+		) => {
+			const systemPrompt =
+				kind === 'voice' || kind === 'chat'
+					? withExamples(
+							basePrompt,
+							message,
+							settingsRef.current?.persona_profile?.conversation_examples,
+							localAiMode === 'webgpu' ? 'webgpu' : 'api',
+						)
+					: basePrompt;
+			return localAiMode === 'webgpu'
 				? streamLocalBrowserAi(
 						buildLocalBrowserPrompt(systemPrompt, kind),
 						message,
@@ -120,6 +130,7 @@ export function useLocalAiRelay(): void {
 						systemPrompt,
 						observability: createLocalAiObservabilityContext(),
 					});
+		};
 
 		/**
 		 * Tarea completa: el navegador llama a su modelo y encadena la voz sin

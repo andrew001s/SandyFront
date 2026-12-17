@@ -1,7 +1,6 @@
 'use client';
 
 import { getSettings, saveSettings } from '@/api/settings';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import type { SavedCharacterProfile } from '@/lib/character-profiles';
@@ -13,17 +12,10 @@ import {
 import { getStoredEdgeTtsConfig, getStoredLocalTtsConfig } from '@/lib/tts-provider';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@clerk/nextjs';
-import {
-	BookmarkPlus,
-	CheckCircle2,
-	Download,
-	FileJson,
-	Play,
-	Sparkles,
-	Trash2,
-} from 'lucide-react';
+import { BookmarkPlus, Download, FileJson, Play, Sparkles, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { PersonaEditor } from './PersonaEditor';
 
 type SandyCoreConfigPanelProps = {
 	config: SandyCoreConfig;
@@ -39,6 +31,7 @@ export function SandyCoreConfigPanel({
 	onApplyProfile,
 }: SandyCoreConfigPanelProps) {
 	const { getToken, isLoaded: isAuthLoaded, isSignedIn } = useAuth();
+	const [editorVersion, setEditorVersion] = useState(0);
 	const [isDragging, setIsDragging] = useState(false);
 	const [fileName, setFileName] = useState<string | null>(null);
 	const [savedProfiles, setSavedProfiles] = useState<SavedCharacterProfile[]>([]);
@@ -119,6 +112,8 @@ export function SandyCoreConfigPanel({
 	};
 
 	const applyProfile = (profile: SavedCharacterProfile) => {
+		setEditorVersion((value) => value + 1);
+		setFileName(null);
 		onConfigChange({ ...config, persona_profile: profile.persona_profile });
 		onApplyProfile(profile);
 		toast.success(`Perfil "${profile.name}" aplicado. Guarda los ajustes para activarlo.`);
@@ -127,6 +122,7 @@ export function SandyCoreConfigPanel({
 	const applyConfig = (parsed: unknown, name?: string) => {
 		try {
 			onConfigChange(normalizeSandyCoreConfig(parsed));
+			setEditorVersion((value) => value + 1);
 			setFileName(name ?? null);
 			toast.success('Configuración cargada del archivo');
 		} catch {
@@ -156,114 +152,86 @@ export function SandyCoreConfigPanel({
 		}
 	};
 
-	const personaName = config.persona_profile?.name ?? 'Sin personalidad cargada';
-	const hasConfig = Boolean(config.persona_profile);
+	const characterName = config.persona_profile?.name?.trim();
 
 	return (
-		<Card className='h-full overflow-hidden border-border/60 bg-card/90 shadow-[0_24px_80px_-36px_rgba(15,23,42,0.18)] backdrop-blur-xl'>
-			<CardHeader className='space-y-4 border-border/50 border-b px-5 py-5 sm:px-6'>
-				<div className='flex items-start justify-between gap-4'>
-					<div className='flex min-w-0 items-start gap-4'>
-						<div className='flex size-11 items-center justify-center rounded-2xl border border-border/70 bg-background/80 text-violet-600 shadow-sm'>
-							<Sparkles className='size-5' />
-						</div>
-						<div className='space-y-1'>
-							<CardTitle className='text-xl'>Personalidad de la VTuber</CardTitle>
-							<CardDescription className='max-w-xl'>
-								Descarga la plantilla, rellénala con la personalidad y los prompts de tu VTuber y
-								arrástrala aquí para cargarla.
-							</CardDescription>
-						</div>
-					</div>
-					<Badge
-						variant='outline'
-						className={
-							hasConfig
-								? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-								: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-						}
-					>
-						{hasConfig ? 'Personalidad cargada' : 'Sin personalidad'}
-					</Badge>
+		<Card className='min-w-0 gap-0 overflow-hidden border-border bg-card py-0 shadow-none'>
+			<CardHeader className='flex items-center gap-3 border-border border-b px-4 py-5 sm:px-6'>
+				<Sparkles className='size-5 shrink-0 text-primary' aria-hidden='true' />
+				<div className='min-w-0 space-y-1'>
+					<CardTitle className='break-words text-lg'>
+						{characterName ? `Personalidad de ${characterName}` : 'Personalidad del personaje'}
+					</CardTitle>
+					<CardDescription>
+						Guarda los ajustes para aplicar los cambios en la próxima conversación.
+					</CardDescription>
 				</div>
 			</CardHeader>
-			<CardContent className='space-y-6 px-5 py-5 sm:px-6'>
-				<div className='grid gap-4 sm:grid-cols-1'>
-					<div className='rounded-2xl border border-border/60 bg-background/60 p-4'>
-						<div className='flex items-center gap-2 font-semibold text-muted-foreground text-xs uppercase tracking-[0.2em]'>
-							<FileJson className='size-4 text-violet-600 dark:text-[#A78BFA]' />
-							Personalidad cargada
-						</div>
-						<p className='mt-2 font-medium text-lg'>{personaName}</p>
-						{config.persona_profile?.archetype ? (
-							<p className='text-muted-foreground text-sm'>{config.persona_profile.archetype}</p>
-						) : (
-							<p className='text-muted-foreground text-sm'>
-								Usará el fallback genérico del backend.
-							</p>
-						)}
-					</div>
-				</div>
-
-				<button
-					type='button'
-					onClick={() => fileInputRef.current?.click()}
-					onDragOver={(event) => {
-						event.preventDefault();
-						setIsDragging(true);
-					}}
-					onDragLeave={() => setIsDragging(false)}
-					onDrop={handleDrop}
-					className={cn(
-						'flex w-full cursor-pointer flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed p-10 text-center outline-none transition-all focus-visible:ring-2 focus-visible:ring-violet-500/50',
-						isDragging
-							? 'border-violet-500 bg-violet-500/10'
-							: 'border-border/60 bg-background/60 hover:border-violet-500/50 hover:bg-violet-500/5',
-					)}
-				>
-					<div className='flex size-14 items-center justify-center rounded-2xl border border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-[#A78BFA]'>
-						<FileJson className='size-7' />
-					</div>
-					<div>
-						<p className='font-medium'>
-							{fileName ? `Archivo cargado: ${fileName}` : 'Arrastra tu archivo JSON aquí'}
-						</p>
-						<p className='text-muted-foreground text-sm'>
-							{fileName
-								? 'Suéltalo para reemplazar la configuración actual'
-								: 'o haz clic para seleccionarlo'}
-						</p>
-					</div>
-					{hasConfig && !fileName ? (
-						<div className='flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-emerald-600 text-xs dark:text-emerald-400'>
-							<CheckCircle2 className='size-3.5' />
-							Usando la configuración guardada
-						</div>
-					) : null}
-				</button>
-				<input
-					ref={fileInputRef}
-					type='file'
-					accept='.json,application/json'
-					className='hidden'
-					onChange={(event) => {
-						const file = event.target.files?.[0];
-						if (file) {
-							handleFile(file);
-						}
-						event.target.value = '';
-					}}
+			<CardContent className='space-y-6 px-4 py-5 sm:px-6'>
+				<PersonaEditor
+					key={editorVersion}
+					profile={config.persona_profile}
+					onChange={(persona_profile) => onConfigChange({ ...config, persona_profile })}
 				/>
-				<div className='flex flex-col gap-3 sm:flex-row sm:flex-wrap'>
-					<Button type='button' variant='outline' onClick={downloadSandyCoreTemplate}>
-						<Download className='size-4' />
-						Descargar plantilla
-					</Button>
-				</div>
+				<details>
+					<summary className='cursor-pointer border-border border-t pt-5 font-medium text-sm hover:text-primary'>
+						Importar desde JSON o descargar plantilla
+					</summary>
+					<button
+						type='button'
+						onClick={() => fileInputRef.current?.click()}
+						onDragOver={(event) => {
+							event.preventDefault();
+							setIsDragging(true);
+						}}
+						onDragLeave={() => setIsDragging(false)}
+						onDrop={handleDrop}
+						className={cn(
+							'flex w-full cursor-pointer flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed p-4 text-center outline-none transition-all focus-visible:ring-2 focus-visible:ring-violet-500/50',
+							isDragging
+								? 'border-violet-500 bg-violet-500/10'
+								: 'border-border/60 bg-background/60 hover:border-violet-500/50 hover:bg-violet-500/5',
+						)}
+					>
+						<div className='flex size-14 items-center justify-center rounded-2xl border border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-[#A78BFA]'>
+							<FileJson className='size-7' />
+						</div>
+						<div>
+							<p className='font-medium'>
+								{fileName ? `Archivo cargado: ${fileName}` : 'Arrastra tu archivo JSON aquí'}
+							</p>
+							<p className='text-muted-foreground text-sm'>
+								{fileName
+									? 'Suéltalo para reemplazar la configuración actual'
+									: 'o haz clic para seleccionarlo'}
+							</p>
+						</div>
+					</button>
+					<input
+						ref={fileInputRef}
+						aria-label='Importar personalidad JSON'
+						type='file'
+						accept='.json,application/json'
+						className='hidden'
+						onChange={(event) => {
+							const file = event.target.files?.[0];
+							if (file) {
+								handleFile(file);
+							}
+							event.target.value = '';
+						}}
+					/>
+					<div className='flex flex-col gap-3 sm:flex-row sm:flex-wrap'>
+						<Button type='button' variant='outline' onClick={downloadSandyCoreTemplate}>
+							<Download className='size-4' />
+							Descargar plantilla
+						</Button>
+					</div>
+				</details>
 
 				<section
 					aria-label='Perfiles de personaje'
-					className='space-y-3 rounded-2xl border border-border/60 bg-background/60 p-4'
+					className='space-y-3 border-border border-t pt-5'
 				>
 					<div className='flex flex-wrap items-start justify-between gap-3'>
 						<div>
@@ -272,10 +240,10 @@ export function SandyCoreConfigPanel({
 								Guarda personalidad y voz en tu cuenta para cambiar entre personajes.
 							</p>
 						</div>
-						<div className='flex gap-1.5'>
+						<div className='flex w-full gap-2 sm:w-auto'>
 							<input
 								aria-label='Nombre del perfil de personaje'
-								className='h-9 w-36 rounded-md border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
+								className='h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
 								maxLength={28}
 								onChange={(event) => setProfileName(event.target.value)}
 								onKeyDown={(event) => {
@@ -288,11 +256,11 @@ export function SandyCoreConfigPanel({
 								aria-label='Guardar perfil actual en la cuenta'
 								disabled={!profileName.trim() || profileStatus !== 'ready'}
 								onClick={() => void saveCurrentProfile()}
-								size='icon'
+								size='sm'
 								title='Guarda la personalidad y la voz seleccionadas'
 								variant='outline'
 							>
-								<BookmarkPlus className='size-4' />
+								<BookmarkPlus className='size-4' /> Guardar perfil
 							</Button>
 						</div>
 					</div>

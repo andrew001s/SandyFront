@@ -1,4 +1,8 @@
+export type TraitLevels = Partial<
+	Record<'sarcasm' | 'kindness' | 'energy' | 'humor' | 'formality' | 'initiative', number>
+>;
 export type PersonaProfile = {
+	trait_levels?: TraitLevels;
 	name?: string;
 	age?: string;
 	nationality?: string;
@@ -16,10 +20,12 @@ export type PersonaProfile = {
 		food?: string;
 		music?: string;
 	};
-	rules?: string[];
+	conversation_examples?: Array<{ user: string; assistant: string }>;
+	rules?: Array<string | { text: string; enabled: boolean }>;
 };
 
 export const PERSONA_PROFILE_KEYS = [
+	'trait_levels',
 	'name',
 	'age',
 	'nationality',
@@ -30,6 +36,7 @@ export const PERSONA_PROFILE_KEYS = [
 	'background_vibe',
 	'favorites',
 	'rules',
+	'conversation_examples',
 ] as const;
 
 export const DEFAULT_PERSONA_PROFILE: PersonaProfile = {

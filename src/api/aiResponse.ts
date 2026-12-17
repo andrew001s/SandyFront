@@ -16,6 +16,7 @@ import { getStoredLocalAiMode } from '@/lib/local-ai-config';
 import { buildLocalBrowserPrompt } from '@/lib/localAiPrompt';
 import { streamLocalBrowserAi } from '@/lib/localBrowserAi';
 import { getStoredLocalBrowserModel } from '@/lib/localBrowserModels';
+import { withExamples } from '@/lib/personaExamples';
 
 const LOCAL_ACTION_CUE =
 	/\b(cambia(?:r)?|pon(?:er)?|actualiza(?:r)?|activa(?:r)?|desactiva(?:r)?|habilita(?:r)?|deshabilita(?:r)?|clip|recorta(?:r)?|modo lento|solo seguidores|solo suscriptores|solo emotes)\b/i;
@@ -81,7 +82,12 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 				);
 			}
 
-			let systemPrompt = context.systemPrompt;
+			let systemPrompt = withExamples(
+				context.systemPrompt,
+				request.message,
+				context.examples,
+				'webgpu',
+			);
 			let message = request.message;
 			const modelId = getStoredLocalBrowserModel();
 			if (request.source !== 'microphone' && mayBeLocalActionOrStats(request.message)) {
@@ -183,7 +189,10 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 		yield* trackFirstToken(
 			streamLocalCompletion(request.local, {
 				message: entrada,
-				systemPrompt,
+				systemPrompt:
+					intencion.type === 'statistics'
+						? systemPrompt
+						: withExamples(systemPrompt, entrada, contexto?.examples, 'api'),
 				signal: request.signal,
 				observability,
 			}),
