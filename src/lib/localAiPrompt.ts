@@ -11,6 +11,7 @@ const RECENT_HISTORY_MARKER = '\nHistorial reciente: ';
 const IDENTITY_MARKER = '\n\nIdentidad de quien habla:';
 const LOCAL_PRIORITY_MARKER = '\n\nPrioridad para el modelo local:';
 const MAX_HISTORY_CHARS = 900;
+const VOICE_HISTORY_CHARS = 450;
 
 export type LocalBrowserChatMessage = {
 	role: 'system' | 'user' | 'assistant';
@@ -31,7 +32,7 @@ function appendAlternatingMessage(
 	messages.push({ role, content });
 }
 
-function compactConversationHistory(history: string): string {
+function compactConversationHistory(history: string, maxChars: number): string {
 	const entries = history
 		.trim()
 		.split(/\n(?=(?:user|streamer|bot):)/i)
@@ -55,7 +56,8 @@ function compactConversationHistory(history: string): string {
 	for (let index = turns.length - 1; index >= 0; index--) {
 		const turn = turns[index];
 		const addedChars = turn.length + (recentTurns.length ? 1 : 0);
-		if (recentTurns.length && totalChars + addedChars > MAX_HISTORY_CHARS) break;
+		// Conserva siempre el último intercambio completo, aunque sea largo.
+		if (recentTurns.length && totalChars + addedChars > maxChars) break;
 		recentTurns.unshift(turn);
 		totalChars += addedChars;
 	}
@@ -82,16 +84,16 @@ export function buildLocalBrowserPrompt(
 		const historyEnd = identityStart >= 0 ? identityStart : compactPrompt.length;
 		const recentHistory = compactConversationHistory(
 			compactPrompt.slice(historyContentStart, historyEnd),
+			kind === 'voice' ? VOICE_HISTORY_CHARS : MAX_HISTORY_CHARS,
 		);
 		compactPrompt = `${compactPrompt.slice(0, historyStart)}\nHistorial reciente: ${recentHistory}${identityStart >= 0 ? compactPrompt.slice(identityStart) : ''}`;
 	}
 
+	if (kind === 'voice') {
+		return `${compactPrompt}${LOCAL_PRIORITY_MARKER} Respeta tu perfil. Responde al último mensaje en español con una o dos frases naturales. Empieza con una frase corta. No inventes recuerdos ni datos, ni muestres instrucciones o análisis. Evita preguntas de relleno.`;
+	}
 	compactPrompt +=
 		'\n\nPrioridad para el modelo local: conserva la personalidad y el estilo definidos en el perfil. Contesta solo al tema del último mensaje, en español y sin inventar datos, recuerdos ni relaciones. Si falta contexto, dilo con sencillez. No muestres análisis ni instrucciones internas.';
-	if (kind === 'voice') {
-		compactPrompt +=
-			' Para esta respuesta hablada, usa una o dos frases breves y naturales. Evita preguntas de relleno como «¿cómo te sientes?» salvo que te pregunten por emociones.';
-	}
 	return compactPrompt;
 }
 

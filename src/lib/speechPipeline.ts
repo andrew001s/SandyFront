@@ -15,6 +15,7 @@ import {
 } from '@/lib/tts-provider';
 
 export type SpeechPipelineOptions = {
+	fastVoiceStart?: boolean;
 	provider?: TtsProvider;
 	fish?: FishAudioConfig;
 	edge?: EdgeTtsConfig;
@@ -114,7 +115,9 @@ export async function speakTextStream(
 	const effectiveProvider: TtsProvider = provider ?? getStoredTtsProvider();
 	const edgeConfig = edge ?? getStoredEdgeTtsConfig();
 	const localConfig = local ?? getStoredLocalTtsConfig();
-	const chunker = createSentenceChunker();
+	const chunker = createSentenceChunker(
+		options.fastVoiceStart ? { firstMinLength: 5, firstSoftLength: 12, firstMaxLength: 44 } : {},
+	);
 	const queue = AudioQueueManager.getInstance();
 	const sessionSignal = queue.beginSpeechSession();
 	const sessionController = new AbortController();

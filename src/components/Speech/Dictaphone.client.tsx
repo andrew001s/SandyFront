@@ -338,6 +338,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 				// esperar al final de la respuesta. Con el modelo local esto arranca la
 				// voz mientras el modelo sigue generando.
 				const fullText = await speakTextStream(stream, {
+					fastVoiceStart: effectiveAiProvider === 'local' && getStoredLocalAiMode() === 'webgpu',
 					signal: turnController.signal,
 					fish: {
 						apiKey: settings?.fish_audio_key ?? '',
