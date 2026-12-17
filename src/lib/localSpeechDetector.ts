@@ -8,6 +8,11 @@ export async function createLocalSpeechDetector(
 		processorType: 'AudioWorklet',
 		baseAssetPath: '/vad/',
 		onnxWASMBasePath: '/vad/',
+		// Acepta palabras cortas y voz más suave. El mínimo predeterminado (400 ms)
+		// descartaba segmentos válidos y provocaba "VAD misfire" al hablar.
+		positiveSpeechThreshold: 0.25,
+		negativeSpeechThreshold: 0.2,
+		minSpeechMs: 240,
 		// La voz se detecta localmente con un hilo de audio dedicado. Una sola
 		// hebra wasm evita requerir SharedArrayBuffer y aislamiento cross-origin.
 		ortConfig: (ort) => {

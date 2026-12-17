@@ -3,6 +3,13 @@
 import { LOCAL_BROWSER_MODELS } from '@/lib/localBrowserModels';
 import { ModelRegistry, TextStreamer, env, pipeline } from '@huggingface/transformers';
 
+// La inferencia local comparte recursos con el renderizado del avatar. Mantén
+// WASM en un solo hilo y prefiere una GPU eficiente para no competir tanto con WebGL.
+const wasmBackend = env.backends.onnx.wasm;
+if (wasmBackend) wasmBackend.numThreads = 1;
+const webGpuBackend = env.backends.onnx.webgpu;
+if (webGpuBackend) webGpuBackend.powerPreference = 'low-power';
+
 type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
 type LocalBrowserGenerationMode = 'chat' | 'voice' | 'strict';
 type RequestMessage =

@@ -17,6 +17,20 @@ export type LocalBrowserChatMessage = {
 	content: string;
 };
 
+function appendAlternatingMessage(
+	messages: LocalBrowserChatMessage[],
+	role: 'user' | 'assistant',
+	content: string,
+): void {
+	const lastMessage = messages.at(-1);
+	if (lastMessage?.role === role) {
+		lastMessage.content = `${lastMessage.content}\n${content}`;
+		return;
+	}
+	if (role === 'assistant' && lastMessage?.role !== 'user') return;
+	messages.push({ role, content });
+}
+
 function compactConversationHistory(history: string): string {
 	const entries = history
 		.trim()
@@ -113,9 +127,13 @@ export function buildLocalBrowserMessages(
 		if (!speaker) continue;
 		const content = entry.slice(speaker[0].length).trim();
 		if (!content) continue;
-		messages.push({ role: speaker[1].toLowerCase() === 'bot' ? 'assistant' : 'user', content });
+		appendAlternatingMessage(
+			messages,
+			speaker[1].toLowerCase() === 'bot' ? 'assistant' : 'user',
+			content,
+		);
 	}
 
-	messages.push({ role: 'user', content: message });
+	appendAlternatingMessage(messages, 'user', message);
 	return messages;
 }
