@@ -100,6 +100,7 @@ export const normalizeSettings = (settings?: SettingsPayload | null): SettingsFo
 			: 'batch',
 	smart_chat: settings?.smart_chat,
 	chat_command: settings?.chat_command || DEFAULT_CHAT_COMMAND,
+	long_memory: settings?.long_memory,
 	conversation_memory_enabled: settings?.conversation_memory_enabled ?? true,
 });
 

@@ -28,11 +28,13 @@ function mayBeLocalActionOrStats(message: string): boolean {
 }
 
 export type AiStreamRequest = {
+	permanentMemory?: boolean;
 	provider: AiProvider;
 	message: string;
 	local?: LocalAiConfig;
 	signal?: AbortSignal;
-	source?: 'microphone' | 'chat';
+	event?: string;
+	source?: 'microphone' | 'chat' | 'autonomous';
 	onReaction?: (decision: AvatarReactionDecision) => void;
 	onLocalStatus?: (detail: string) => void;
 	onContextFetched?: (durationMs: number) => void;
@@ -62,12 +64,15 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 		}
 	};
 	if (request.provider === 'local') {
+		const spontaneous = request.source === 'autonomous';
+		const voice =
+			request.permanentMemory && request.source === 'microphone' ? request.message : undefined;
 		if (getStoredLocalAiMode() === 'webgpu') {
 			request.onLocalStatus?.('Obteniendo contexto de Sandy…');
 			let context: Awaited<ReturnType<typeof fetchLocalAiContext>>;
 			const contextStartedAt = performance.now();
 			try {
-				context = await fetchLocalAiContext(request.signal);
+				context = await fetchLocalAiContext(request.signal, voice, spontaneous, request.event);
 				request.onContextFetched?.(performance.now() - contextStartedAt);
 			} catch (error) {
 				if (request.signal?.aborted) throw error;
@@ -77,6 +82,7 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 				);
 			}
 			if (!context.systemPrompt.trim()) {
+				if (spontaneous) return;
 				throw new Error(
 					'SandyCore devolvió el contexto de personalidad vacío. Guarda de nuevo la personalidad en Configuración.',
 				);
@@ -90,7 +96,11 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 			);
 			let message = request.message;
 			const modelId = getStoredLocalBrowserModel();
-			if (request.source !== 'microphone' && mayBeLocalActionOrStats(request.message)) {
+			if (
+				!spontaneous &&
+				request.source !== 'microphone' &&
+				mayBeLocalActionOrStats(request.message)
+			) {
 				request.onLocalStatus?.('Revisando si el mensaje pide una acción del canal…');
 				let classification = '';
 				try {
@@ -150,20 +160,22 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 		let contexto = null;
 		const contextStartedAt = performance.now();
 		try {
-			contexto = await fetchLocalAiContext(request.signal);
+			contexto = await fetchLocalAiContext(request.signal, voice, spontaneous, request.event);
 			request.onContextFetched?.(performance.now() - contextStartedAt);
 		} catch (error) {
+			if (spontaneous) throw error;
 			console.error('No se pudo cargar la personalidad para el modelo local:', error);
 		}
 
 		let systemPrompt = contexto?.systemPrompt ?? '';
+		if (spontaneous && !systemPrompt.trim()) return;
 		let entrada = request.message;
 		const observability = createLocalAiObservabilityContext();
 
 		// Mismo paso que el backend hace con Gemini y OpenRouter: decidir si el
 		// creador está pidiendo cambiar algo del canal en vez de charlando.
 		const intencion =
-			request.source === 'microphone'
+			spontaneous || request.source === 'microphone'
 				? { type: 'interaccion' as const }
 				: await classifyLocalMessage(
 						request.local,
@@ -201,6 +213,12 @@ export async function* streamAiResponse(request: AiStreamRequest): AsyncGenerato
 	}
 
 	yield* trackFirstToken(
-		streamResponseGemini(request.message, request.signal, request.onReaction, request.source),
+		streamResponseGemini(
+			request.message,
+			request.signal,
+			request.onReaction,
+			request.source,
+			request.event,
+		),
 	);
 }

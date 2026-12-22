@@ -16,9 +16,10 @@ export type SettingsFormState = {
 	fish_audio_key: string;
 	voice_id: string;
 	chunk_size: number;
-	smart_chat?: { frequency?: number; cooldown?: number; deduplicate?: boolean; mentions?: boolean };
+	smart_chat?: import('@/api/settings').SettingsPayload['smart_chat'];
 	chat_trigger_mode: ChatTriggerMode;
 	chat_command: string;
+	long_memory?: import('@/api/settings').MemoryOptions;
 	conversation_memory_enabled: boolean;
 };
 

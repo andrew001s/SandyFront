@@ -159,3 +159,23 @@ describe('Dictaphone avatar reactions', () => {
 		vi.useRealTimers();
 	});
 });
+import { Autonomy } from '@/lib/autonomy';
+import { watchActivity } from '@/lib/conversationActivity';
+it('la transcripción del micrófono desplaza la intervención pendiente', async () => {
+	vi.useFakeTimers();
+	const generate = vi.fn(async () => 'hola');
+	const session = new Autonomy(generate);
+	const off = watchActivity(session);
+	try {
+		render(<Dictaphone variant='tile' />);
+		session.start({ running: true, enabled: true });
+		await act(async () => vi.advanceTimersByTimeAsync(89500));
+		act(() => mocks.commands[0]?.callback());
+		await act(async () => vi.advanceTimersByTimeAsync(1000));
+		expect(generate).not.toHaveBeenCalled();
+	} finally {
+		session.stop();
+		off();
+		vi.useRealTimers();
+	}
+});

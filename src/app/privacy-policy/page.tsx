@@ -135,6 +135,7 @@ const sections: LegalSection[] = [
 					'public.kick_tokens',
 					'public.kick_event_subscriptions',
 					'public.youtube_tokens',
+					'public.account_memory',
 				],
 				closing: [
 					'Estas tablas cuentan con Row Level Security (RLS) habilitado y el acceso está revocado para los roles anon y authenticated. El backend opera sobre esos datos únicamente mediante la service_role.',
@@ -197,7 +198,9 @@ const sections: LegalSection[] = [
 			'Tokens y configuración: se conservan mientras el usuario mantenga su integración activa o hasta que se eliminen manualmente.',
 			'Tokens de YouTube: al cerrar sesión, el backend intenta revocar el token y luego elimina el registro guardado.',
 			'Tokens de Twitch y Kick: el cierre de sesión detiene la instancia activa, pero no elimina automáticamente los tokens almacenados.',
-			'Contexto conversacional: solo se conserva en memoria durante la ejecución actual.',
+			'El contexto temporal se conserva durante la sesión. La memoria permanente es opcional y está desactivada por defecto.',
+			'Si la activas, Sandy Studio procesa las transcripciones incluso con un modelo local. Guarda recuerdos del canal y de espectadores identificados por plataforma e ID. Los personajes de la cuenta comparten esos recuerdos y el modelo elegido recibe los relevantes.',
+			'Desactivar la memoria conserva los recuerdos. Puedes borrarlos desde Configuración.',
 			'Estados temporales de OAuth: expiran en memoria después de un tiempo limitado.',
 		],
 		closing: [

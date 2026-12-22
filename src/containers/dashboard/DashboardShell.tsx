@@ -6,6 +6,7 @@ import { AppSidebar } from '@/components/ui/app-sidebar';
 import { Footer } from '@/components/ui/footer';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { AppSettingsProvider } from '@/context/AppSettingsContext';
+import { useAutonomy } from '@/hooks/useAutonomy';
 import { useLocalAiRelay } from '@/hooks/useLocalAiRelay';
 import { useShutdownOnExit } from '@/hooks/useShutdownOnExit';
 import { usePathname } from 'next/navigation';
@@ -15,6 +16,7 @@ import { DashboardActions } from './DashboardActions';
  */
 function LocalAiRelay() {
 	useLocalAiRelay();
+	useAutonomy();
 	return null;
 }
 /**

@@ -34,8 +34,12 @@ import {
 	Terminal,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { AutonomyControls } from '../AutonomyControls';
+import { PermanentMemory } from '../PermanentMemory';
 
 type AiProviderSectionProps = {
+	connected?: string[];
+	hideAutonomy?: boolean;
 	form: SettingsFormState;
 	geminiState: string;
 	openRouterState: string;
@@ -45,7 +49,10 @@ type AiProviderSectionProps = {
 	setOpenRouterModalOpen: (open: boolean) => void;
 	updateField: (
 		field: keyof SettingsFormState,
-		value: string | NonNullable<SettingsFormState['smart_chat']>,
+		value:
+			| string
+			| NonNullable<SettingsFormState['smart_chat']>
+			| NonNullable<SettingsFormState['long_memory']>,
 	) => void;
 	updateLocalAiMode: (value: LocalAiMode) => void;
 	onProviderChange: (value: AiProvider) => void;
@@ -62,6 +69,8 @@ const PROVIDER_LABELS: Record<AiProvider, string> = {
 };
 
 export function AiProviderSection({
+	connected,
+	hideAutonomy,
 	form,
 	geminiState,
 	openRouterState,
@@ -201,7 +210,7 @@ export function AiProviderSection({
 	const statusDescription = localModelReady
 		? localModelFallback
 			? 'El modelo está guardado y funciona en este dispositivo con CPU/WASM. WebGPU no pudo iniciarse; la inferencia sigue siendo local, aunque puede tardar más.'
-			: 'Descarga guardada en este navegador y acelerada con WebGPU. Sandy ya puede responder sin volver a descargarlo.'
+			: 'Descarga guardada en este navegador y acelerada con WebGPU. Sandy Studio ya puede responder sin volver a descargarlo.'
 		: localModelError
 			? localModelSpaceError
 				? 'El navegador no tiene espacio suficiente para guardar este modelo. Elige un modelo más pequeño y vuelve a intentarlo.'
@@ -542,8 +551,7 @@ export function AiProviderSection({
 									</p>
 									<p className='mt-1 text-muted-foreground'>
 										La inferencia ocurre en este navegador. Selecciona calidad y tamaño; la primera
-										descarga puede tardar. La voz no se manda al servidor; el perfil de personalidad
-										se carga desde SandyCore.
+										descarga puede tardar. La voz no se manda al servidor.
 									</p>
 								</div>
 								<div className='space-y-2'>
@@ -806,9 +814,8 @@ export function AiProviderSection({
 					<div className='space-y-1'>
 						<p className='font-medium text-sm'>Memoria temporal de conversación</p>
 						<p className='max-w-2xl text-muted-foreground text-xs leading-relaxed'>
-							Mantiene los últimos turnos para que Sandy siga el hilo. Se incluyen en las
-							solicitudes al proveedor de IA seleccionado; no se guardan en la base de datos y se
-							borran al reiniciar.
+							Mantiene los últimos turnos para que tu VTuber siga el hilo. No se guardan en la base
+							de datos y se borran al reiniciar.
 						</p>
 					</div>
 					<Switch
@@ -819,6 +826,17 @@ export function AiProviderSection({
 				</div>
 				<ConversationMemoryControls />
 			</div>
+			{!hideAutonomy && (
+				<AutonomyControls
+					value={form.smart_chat}
+					connected={connected}
+					update={(value) => updateField('smart_chat', value)}
+				/>
+			)}
+			<PermanentMemory
+				options={form.long_memory ?? { enabled: false }}
+				update={(v) => updateField('long_memory', v)}
+			/>
 
 			<div className='flex flex-wrap gap-2 pt-1'>
 				<Badge

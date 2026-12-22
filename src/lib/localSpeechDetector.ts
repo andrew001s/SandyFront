@@ -1,6 +1,7 @@
 export async function createLocalSpeechDetector(
 	onSpeechStart: () => void,
 	onSpeechEnd?: (audio: Float32Array) => void,
+	onVADMisfire?: () => void,
 ) {
 	const { MicVAD } = await import('@ricky0123/vad-web');
 	return MicVAD.new({
@@ -19,6 +20,7 @@ export async function createLocalSpeechDetector(
 			ort.env.wasm.numThreads = 1;
 			ort.env.logLevel = 'error';
 		},
+		onVADMisfire,
 		onSpeechStart,
 		onSpeechEnd,
 	});

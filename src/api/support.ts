@@ -9,6 +9,7 @@ export type PurchaseState =
 	| 'expired'
 	| 'revoked';
 export type SupportStatus = {
+	memory_plans?: import('@/components/support/MemoryPlans').Limits;
 	available: boolean;
 	amount_cents: number;
 	currency: 'USD';

@@ -100,7 +100,7 @@ export function SpeechSection({
 				<TabsContent value='local'>
 					<div className='space-y-4 pt-4'>
 						<div className='rounded-2xl border border-violet-500/30 bg-violet-500/10 px-4 py-3 text-sm text-violet-700 dark:text-violet-300'>
-							Whisper procesa el audio en este dispositivo y no lo envía a SandyCore. El texto
+							Whisper procesa el audio en este dispositivo y no lo envía a Sandy Studio. El texto
 							reconocido se envía al proveedor de IA configurado para generar la respuesta. El
 							modelo se descarga al primer uso y queda en caché; usa WebGPU si está disponible o CPU
 							como alternativa.

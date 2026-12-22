@@ -13,6 +13,7 @@ import { useVoiceErrorReporter } from '@/hooks/useVoiceErrorReporter';
 import { getAiErrorCode, getAiErrorMessage } from '@/lib/ai-errors';
 import { getStoredAiProvider } from '@/lib/ai-provider';
 import { AudioQueueManager } from '@/lib/audioQueueSingleton';
+import { beginConversation, streamActivity } from '@/lib/conversationActivity';
 import {
 	getStoredLocalAiMode,
 	isBrowserWebGpuAvailable,
@@ -144,7 +145,13 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 		AudioQueueManager.getInstance().clearQueue();
 	}, []);
 
+	const voiceDone = useRef<(() => void) | null>(null);
+	const finishVoice = useCallback(() => {
+		voiceDone.current?.();
+		voiceDone.current = null;
+	}, []);
 	const stopSpeechOnVoice = useCallback(() => {
+		voiceDone.current ??= beginConversation();
 		const audioQueue = AudioQueueManager.getInstance();
 		if (isSendingRef.current || turnControllerRef.current) {
 			interruptCurrentTurn();
@@ -154,6 +161,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 	}, [interruptCurrentTurn]);
 
 	const stopLocalVad = useCallback(() => {
+		finishVoice();
 		vadGenerationRef.current += 1;
 		const detector = localVadRef.current;
 		localVadRef.current = null;
@@ -162,7 +170,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 			void detector
 				.destroy()
 				.catch((error) => console.error('No se pudo cerrar VAD local:', error));
-	}, []);
+	}, [finishVoice]);
 
 	const ensureLocalSttClient = useCallback(() => {
 		if (!localSttRef.current) {
@@ -200,9 +208,14 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 		vadInitRef.current = (async () => {
 			let detector: Awaited<ReturnType<typeof createLocalSpeechDetector>> | null = null;
 			try {
-				detector = await createLocalSpeechDetector(stopSpeechOnVoice, (audio) => {
-					if (sttProviderRef.current === 'local') onLocalAudioRef.current(audio);
-				});
+				detector = await createLocalSpeechDetector(
+					stopSpeechOnVoice,
+					(audio) => {
+						finishVoice();
+						if (sttProviderRef.current === 'local') onLocalAudioRef.current(audio);
+					},
+					finishVoice,
+				);
 				if (generation !== vadGenerationRef.current) {
 					await detector.destroy();
 					return;
@@ -224,7 +237,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 				if (generation === vadGenerationRef.current) vadInitRef.current = null;
 			}
 		})();
-	}, [effectiveSttProvider, ensureLocalSttClient, stopSpeechOnVoice]);
+	}, [effectiveSttProvider, ensureLocalSttClient, stopSpeechOnVoice, finishVoice]);
 
 	// Corta TTS y generación en cuanto aparece una hipótesis parcial del STT;
 	// no espera a que la frase se finalice ni a que venza el debounce de silencio.
@@ -233,9 +246,10 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 			if (!speechDetectedRef.current) stopSpeechOnVoice();
 			speechDetectedRef.current = true;
 		} else {
+			if (speechDetectedRef.current) finishVoice();
 			speechDetectedRef.current = false;
 		}
-	}, [interimTranscript, stopSpeechOnVoice]);
+	}, [interimTranscript, stopSpeechOnVoice, finishVoice]);
 
 	const sendTranscript = useCallback(
 		async (recognizedText?: string) => {
@@ -247,6 +261,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 			// Se limpia ANTES de enviar: si la petición falla, el texto no puede
 			// quedarse pegado y reenviarse acumulado en el siguiente intento.
 			// Con `continuous: true` el transcript se acumula hasta que se resetea.
+			const endConversation = beginConversation();
 			isSendingRef.current = true;
 			const turnGeneration = turnGenerationRef.current;
 			const turnController = new AbortController();
@@ -289,6 +304,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 				let firstAudioTracked = false;
 				const ttsProvider = getStoredTtsProvider();
 				const stream = streamAiResponse({
+					permanentMemory: settings?.long_memory?.enabled,
 					provider: getStoredAiProvider() ?? settings?.ai_provider ?? 'gemini',
 					message: pending,
 					source: 'microphone',
@@ -401,6 +417,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 					interaction_type: 'microphone',
 				});
 			} finally {
+				endConversation();
 				if (reactionEmotionTask) {
 					await Promise.resolve(reactionEmotionTask).catch((error) => {
 						console.error('No se pudo procesar la expresión de reacción:', error);
@@ -459,6 +476,7 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 	// Leyendo el handle desde estado se limpiaba uno ya cancelado y quedaban
 	// varios temporizadores vivos, cada uno con su propia petición.
 	const resetSilenceTimer = useCallback(() => {
+		streamActivity('microphone');
 		if (silenceTimerRef.current) {
 			clearTimeout(silenceTimerRef.current);
 		}
@@ -695,10 +713,10 @@ const Dictaphone = ({ variant = 'bar' }: { variant?: 'bar' | 'tile' } = {}) => {
 							<p className='mt-1 font-sans text-muted-foreground text-xs leading-relaxed'>
 								{micEnabled
 									? isListening
-										? 'Escuchando tu voz... di algo en directo para hablar con Sandy.'
+										? 'Escuchando tu voz... di algo en directo para hablar con tu VTuber.'
 										: 'Reanudando el reconocimiento de audio...'
 									: effectiveSttProvider !== 'browser' || browserSupportsSpeechRecognition
-										? 'Activa el micrófono para hablar con Sandy por voz en tu stream.'
+										? 'Activa el micrófono para hablar con tu VTuber por voz en tu stream.'
 										: 'Tu navegador no tiene soporte para reconocimiento de voz.'}
 							</p>
 						</div>

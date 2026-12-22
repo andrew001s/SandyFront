@@ -13,7 +13,15 @@ import type { PersonaProfile } from '@/lib/persona-profile';
  */
 export const TTS_PROVIDER = 'fish_audio';
 
+export type MemoryOptions = {
+	enabled: boolean;
+	creator?: boolean;
+	viewer?: boolean;
+	pending?: boolean;
+	event?: boolean;
+};
 export type SettingsPayload = {
+	long_memory?: MemoryOptions;
 	twitch_channel?: string;
 	twitch_client_id?: string;
 	twitch_client_secret?: string;
@@ -42,7 +50,14 @@ export type SettingsPayload = {
 	custom_banned_links?: string[];
 	chunk_size?: number;
 	chat_trigger_mode?: 'batch' | 'command' | 'smart';
-	smart_chat?: { frequency?: number; cooldown?: number; deduplicate?: boolean; mentions?: boolean };
+	smart_chat?: {
+		autonomy?: boolean;
+		options?: Partial<import('@/lib/autonomyOptions').Preferences>;
+		frequency?: number;
+		cooldown?: number;
+		deduplicate?: boolean;
+		mentions?: boolean;
+	};
 	chat_command?: string;
 	onboarding_completed?: boolean;
 	conversation_memory_enabled?: boolean;

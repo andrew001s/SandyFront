@@ -8,6 +8,7 @@ import { useVoiceErrorReporter } from '@/hooks/useVoiceErrorReporter';
 import { getAiErrorMessage } from '@/lib/ai-errors';
 import { getStoredAiProvider } from '@/lib/ai-provider';
 import { vrmManager } from '@/lib/avatar/vrmManager';
+import { beginConversation, streamActivity } from '@/lib/conversationActivity';
 import { trackAiResponseSucceeded } from '@/lib/posthog-activation';
 import { singleChunkStream, speakTextStream, speechDeduplicator } from '@/lib/speechPipeline';
 import { getStoredTtsProvider } from '@/lib/tts-provider';
@@ -19,6 +20,7 @@ import { toast } from 'sonner';
 
 type StreamEventPayload = AvatarBackendPayload & {
 	client_id?: number;
+	trigger?: string;
 };
 
 type StreamEventName = 'speech' | 'reaction' | 'system' | 'avatar_trigger';
@@ -143,7 +145,13 @@ const StreamChat = () => {
 			}
 		};
 
+		const pendingTurns = new Map<string, () => void>();
+		const releaseAll = () => {
+			for (const release of pendingTurns.values()) release();
+			pendingTurns.clear();
+		};
 		const closeStream = () => {
+			releaseAll();
 			clearReconnectTimer();
 			streamRef.current?.close();
 			streamRef.current = null;
@@ -190,6 +198,7 @@ const StreamChat = () => {
 					return;
 				}
 
+				streamActivity(normalizedType, parsedData);
 				if (normalizedType === 'speech') {
 					if (!speechText) {
 						return;
@@ -305,6 +314,20 @@ const StreamChat = () => {
 		};
 
 		const attachStreamListeners = (eventSource: EventSource) => {
+			eventSource.addEventListener('conversation_activity', (event) => {
+				if (streamRef.current !== eventSource) return;
+				const { id, active } = JSON.parse((event as MessageEvent<string>).data);
+				if (active && !pendingTurns.has(id)) {
+					const end = beginConversation();
+					const release = () => {
+						clearTimeout(timeout);
+						pendingTurns.delete(id);
+						end();
+					};
+					const timeout = setTimeout(release, 300000);
+					pendingTurns.set(id, release);
+				} else if (!active) pendingTurns.get(id)?.();
+			});
 			const listeners: Array<{
 				event: StreamEventName;
 				handler: (event: MessageEvent<string>) => void;
@@ -349,6 +372,7 @@ const StreamChat = () => {
 					return;
 				}
 
+				releaseAll();
 				eventSource.close();
 				streamRef.current = null;
 				scheduleReconnect('error');
@@ -388,6 +412,7 @@ const StreamChat = () => {
 		void openStream();
 
 		return () => {
+			releaseAll();
 			isMountedRef.current = false;
 			if (reconnectTimerRef.current) {
 				clearTimeout(reconnectTimerRef.current);

@@ -44,8 +44,22 @@ type ContextResponse = {
  * El historial cambia en cada turno, así que conviene pedirlo antes de cada
  * mensaje en vez de guardarlo.
  */
-export async function fetchLocalAiContext(signal?: AbortSignal): Promise<LocalAiContext> {
-	const response = await backendClient.get<ContextResponse>('/ai/local/context', { signal });
+export async function fetchLocalAiContext(
+	signal?: AbortSignal,
+	voice?: string,
+	spontaneous = false,
+	event?: string,
+): Promise<LocalAiContext> {
+	const response =
+		voice || spontaneous
+			? await backendClient.post<ContextResponse>(
+					'/ai/local/context',
+					spontaneous
+						? { message: '', source: 'autonomous', event }
+						: { message: voice, source: 'microphone' },
+					{ signal },
+				)
+			: await backendClient.get<ContextResponse>('/ai/local/context', { signal });
 	const context = response.data?.context ?? {};
 
 	const prompts = context.prompts ?? {};

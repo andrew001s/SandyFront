@@ -3,6 +3,24 @@ import { normalizeSandyCoreConfig } from '@/lib/sandycore-config';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
+it('guarda memoria permanente independientemente del historial', async () => {
+	account.settings = {
+		long_memory: { enabled: true, viewer: false },
+		conversation_memory_enabled: false,
+	};
+	render(<AccountPanel />);
+	fireEvent.click(screen.getByText('Guardar ajustes'));
+	await waitFor(() =>
+		expect(saveSettings).toHaveBeenCalledWith(
+			expect.objectContaining({
+				long_memory: { enabled: true, viewer: false },
+				conversation_memory_enabled: false,
+			}),
+			{ token: 'token' },
+		),
+	);
+	account.settings = {};
+});
 import { SandyCoreConfigPanel } from './SandyCoreConfigPanel';
 it('envía las preferencias inteligentes de la cuenta', async () => {
 	account.settings = {

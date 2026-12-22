@@ -152,3 +152,23 @@ describe('StreamChat AI errors', () => {
 		expect(JSON.stringify(mocks.capturePosthog.mock.calls)).not.toContain('respuesta privada');
 	});
 });
+import { Autonomy } from '@/lib/autonomy';
+import { watchActivity } from '@/lib/conversationActivity';
+it('suspende la autonomía mientras SandyCore está generando una respuesta', async () => {
+	vi.stubGlobal('EventSource', FakeEventSource);
+	const session = new Autonomy(async () => 'hola');
+	const busy = vi.spyOn(session, 'busy');
+	const off = watchActivity(session);
+	const { unmount } = render(<StreamChat />);
+	try {
+		await waitFor(() =>
+			expect(FakeEventSource.instance?.listeners.has('conversation_activity')).toBe(true),
+		);
+		FakeEventSource.instance.emit('conversation_activity', { active: true, id: 'turn' });
+		expect(busy).toHaveBeenCalledOnce();
+	} finally {
+		unmount();
+		off();
+		vi.unstubAllGlobals();
+	}
+});

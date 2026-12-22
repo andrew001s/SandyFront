@@ -209,7 +209,10 @@ export function useSettingsPanel() {
 	const updateField = useCallback(
 		(
 			field: keyof SettingsFormState,
-			value: string | NonNullable<SettingsFormState['smart_chat']>,
+			value:
+				| string
+				| NonNullable<SettingsFormState['smart_chat']>
+				| NonNullable<SettingsFormState['long_memory']>,
 		) => {
 			setForm((current) => ({
 				...current,
@@ -361,6 +364,7 @@ export function useSettingsPanel() {
 				chat_trigger_mode: form.chat_trigger_mode,
 				smart_chat: form.smart_chat,
 				chat_command: form.chat_command.trim() || DEFAULT_CHAT_COMMAND,
+				long_memory: form.long_memory,
 				conversation_memory_enabled: form.conversation_memory_enabled,
 			};
 

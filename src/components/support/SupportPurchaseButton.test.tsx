@@ -17,6 +17,18 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/context/SupportPurchaseContext', () => ({ useSupportPurchase: () => mocks.purchase }));
 
 describe('support purchase dialog', () => {
+	it('compara límites de memoria en la oferta', () => {
+		Object.assign(mocks.purchase.status, {
+			memory_plans: {
+				free: { total: 50, viewer: 3, recall: 3 },
+				plus: { total: 500, viewer: 15, recall: 5 },
+			},
+		});
+		render(<SupportPurchaseButton />);
+		open();
+		expect(screen.getByText('500')).toBeInTheDocument();
+		expect(screen.getByText('50')).toBeInTheDocument();
+	});
 	const tab = { opener: {}, closed: false, location: { replace: vi.fn() }, close: vi.fn() };
 	beforeEach(() => {
 		vi.clearAllMocks();

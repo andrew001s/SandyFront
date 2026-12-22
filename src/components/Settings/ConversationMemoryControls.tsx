@@ -116,8 +116,8 @@ export function ConversationMemoryControls() {
 				</div>
 			</div>
 			<p className='text-[10px] text-muted-foreground'>
-				Solo se conservan los últimos turnos en memoria temporal del backend; no se guardan en la
-				base de datos ni sobreviven a un reinicio del servicio.
+				Solo se conservan los últimos turnos en memoria temporal; no se guardan en la base de datos
+				ni sobreviven a un reinicio del servicio.
 			</p>
 		</div>
 	);

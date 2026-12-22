@@ -52,6 +52,14 @@ Este documento recoge ideas de los repositorios compartidos para otras áreas de
 
 ## Avances en Sandy Studio
 
+### Inicio de voz local
+
+La prueba manual posterior al cambio `817d0d0` ya se realizó. La comparación de tiempos queda pendiente de recuperar el acceso a PostHog. La referencia anterior de cuatro turnos fue de 11,4 s hasta el primer texto y 18,4 s hasta el primer audio, medidos desde el inicio de la petición de IA, después de transcribir. Estos tiempos se solapan.
+
+Para comparar, consultar `ai_voice_phase` en sesiones equivalentes con el mismo modelo y proveedor de voz. Comparar `llm_first_token` y `tts_first_audio` por separado. La duración de Whisper se registra en `stt_transcription`. No se requiere otra ronda de ajustes sin evidencia de una regresión.
+
+### Otras integraciones
+
 - El panel VRM incluye estilos rápidos de idle (natural, sutil y expresivo) y permite crear estilos personalizados.
 - Los perfiles de personaje y los estilos idle personalizados se sincronizan por cuenta mediante SandyCore; los estilos idle locales existentes se migran al iniciar sesión.
 - El contexto conversacional es opcional y temporal: se puede desactivar, exportar o borrar desde los ajustes de IA; no se persiste en la base de datos.

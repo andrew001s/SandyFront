@@ -354,8 +354,8 @@ export function VrmStudioBackgroundPanel({
 						: cloudStatus === 'signed_out'
 							? 'Inicia sesión para sincronizar escenas.'
 							: cloudStatus === 'error'
-								? 'No se pudo conectar con SandyCore; el guardado queda en este dispositivo.'
-								: 'Conectando con SandyCore…'}
+								? 'No se pudo conectar con Sandy Studio; el guardado queda en este dispositivo.'
+								: 'Conectando con Sandy Studio…'}
 				</p>
 				{sceneSaveError && (
 					<p role='alert' className='text-[10px] text-destructive'>

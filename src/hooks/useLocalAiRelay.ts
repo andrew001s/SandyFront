@@ -16,6 +16,7 @@ import { useMessages } from '@/context/MessagesContext';
 import { useVoiceErrorReporter } from '@/hooks/useVoiceErrorReporter';
 import { getAiErrorCode, getAiErrorMessage } from '@/lib/ai-errors';
 import { getStoredAiProvider } from '@/lib/ai-provider';
+import { beginConversation } from '@/lib/conversationActivity';
 import { getStoredLocalAiMode, resolveLocalAiSettings } from '@/lib/local-ai-config';
 import { buildLocalBrowserPrompt } from '@/lib/localAiPrompt';
 import { streamLocalBrowserAi } from '@/lib/localBrowserAi';
@@ -332,10 +333,12 @@ export function useLocalAiRelay(): void {
 				sourceRef.current = source;
 
 				source.addEventListener('ai_request', (event) => {
-					void handleRequest((event as MessageEvent<string>).data);
+					const done = beginConversation();
+					void handleRequest((event as MessageEvent<string>).data).finally(done);
 				});
 				source.addEventListener('ai_task', (event) => {
-					void handleTask((event as MessageEvent<string>).data);
+					const done = beginConversation();
+					void handleTask((event as MessageEvent<string>).data).finally(done);
 				});
 				source.onopen = () => {
 					attemptRef.current = 0;
