@@ -1,14 +1,13 @@
 # SandyFront · Guía de trabajo
 
-Lee [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) antes de retomar una historia. Comprueba la rama, el estado de Git y los cambios posteriores a la referencia del documento. El código actual prevalece si la documentación está desactualizada.
+Comprueba la rama y el estado de Git antes de trabajar. El código actual prevalece si la documentación está desactualizada.
 
 ## Cómo colaborar
 
 - Trabaja en español. Explica el resultado, cómo probarlo y qué queda sin verificar. Distingue las pruebas simuladas de un directo real.
-- Trabaja una historia por vez. Para el flujo solicitado por el usuario, lee [story](.agents/skills/story/SKILL.md) al refinar y [pair](.agents/skills/pair/SKILL.md) al implementar. Una historia aprobada fija el alcance. Si el usuario aprueba un lote de pruebas, completa el lote sin pedir aprobación tras cada caso.
-- Cierra al cumplir los criterios. Deja las ideas adicionales como propuestas. No continúes automáticamente con otra historia.
+- Si el usuario aprueba un lote de pruebas, completa el lote sin pedir aprobación tras cada caso.
+- Deja las ideas adicionales como propuestas.
 - Conserva la interfaz de Sandy Studio, sus componentes, el tema y la accesibilidad. Prefiere controles visuales con valores y unidades visibles. Mantén separados el estudio y el overlay público.
-- Actualiza el estado y los pendientes en PROJECT_CONTEXT.md al cerrar una historia. No dependas del historial de otro chat.
 
 ## Desarrollo
 
