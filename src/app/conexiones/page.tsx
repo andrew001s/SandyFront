@@ -56,7 +56,7 @@ export default function ConexionesPage() {
 					description='Vincula tus cuentas de Twitch, Kick y YouTube con OAuth para que Sandy Studio escuche los mensajes y reaccione en tu transmisión.'
 				/>
 
-				<div className='space-y-4'>
+				<div data-entrance='sequence' className='space-y-4'>
 					<SocialSection
 						icon={<SiTwitch className='size-4 text-[#9146FF]' />}
 						title='Twitch'

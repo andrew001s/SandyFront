@@ -1,3 +1,4 @@
+import { MotionWords } from '@/components/ui/MotionWords';
 import { Button } from '@/components/ui/button';
 import { Save } from 'lucide-react';
 
@@ -10,7 +11,9 @@ type SettingsHeaderProps = {
 export function SettingsHeader({ isBusy, isSaving, onSave }: SettingsHeaderProps) {
 	return (
 		<div className='flex flex-wrap items-center justify-between gap-3'>
-			<h1 className='font-semibold text-2xl tracking-tight'>Configuración</h1>
+			<h1 className='font-semibold text-2xl tracking-tight'>
+				<MotionWords text='Configuración' />
+			</h1>
 			<Button
 				onClick={onSave}
 				disabled={isBusy}

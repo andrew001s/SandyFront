@@ -2,9 +2,10 @@
 
 import { AuthAction } from '@/components/landing/AuthAction';
 import { StarField } from '@/components/landing/StarField';
+import { MotionWords } from '@/components/ui/MotionWords';
 import { useAuth } from '@clerk/nextjs';
 import { ArrowRight, Mic, Smile, Sparkle, Star, Tv } from 'lucide-react';
-import { AnimatePresence, motion, useScroll, useTransform } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { BsMoonStarsFill } from 'react-icons/bs';
 import { SiKick, SiTwitch, SiYoutube } from 'react-icons/si';
@@ -104,9 +105,6 @@ function ChatMock() {
 	return (
 		<motion.div
 			ref={ref}
-			initial={{ opacity: 0, y: 30 }}
-			animate={{ opacity: 1, y: 0 }}
-			transition={{ duration: 0.7, delay: 0.3, ease: [0.21, 0.47, 0.32, 0.98] }}
 			className='relative w-full overflow-hidden rounded-xl border border-border bg-card shadow-[0_16px_40px_rgba(0,0,0,0.35)] sm:w-[54%]'
 		>
 			<div className='flex items-center justify-between border-border border-b bg-card/90 px-3.5 py-2.5'>
@@ -193,12 +191,7 @@ function ChatMock() {
 
 function VtuberMock() {
 	return (
-		<motion.div
-			initial={{ opacity: 0, y: 30 }}
-			animate={{ opacity: 1, y: 0 }}
-			transition={{ duration: 0.7, delay: 0.3, ease: [0.21, 0.47, 0.32, 0.98] }}
-			className='relative aspect-[3/4] w-full overflow-hidden rounded-xl border border-border bg-card shadow-[0_16px_40px_rgba(0,0,0,0.35)] sm:w-[46%]'
-		>
+		<motion.div className='relative aspect-[3/4] w-full overflow-hidden rounded-xl border border-border bg-card shadow-[0_16px_40px_rgba(0,0,0,0.35)] sm:w-[46%]'>
 			<video
 				autoPlay
 				muted
@@ -230,6 +223,7 @@ const integrations = [
 ];
 
 export function Hero() {
+	const reduced = useReducedMotion();
 	const { isSignedIn } = useAuth();
 	const ref = useRef<HTMLDivElement>(null);
 	const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end start'] });
@@ -244,9 +238,9 @@ export function Hero() {
 			</div>
 
 			<div className='mx-auto grid max-w-6xl items-center gap-12 px-4 md:px-6 lg:grid-cols-[1.1fr_0.9fr]'>
-				<motion.div style={{ y: textY }}>
+				<motion.div style={{ y: reduced ? 0 : textY }}>
 					<motion.div
-						initial={{ opacity: 0, y: 16 }}
+						initial={reduced ? false : { opacity: 0, y: 16 }}
 						animate={{ opacity: 1, y: 0 }}
 						transition={{ duration: 0.5, delay: 0.1 }}
 						className='mb-6 inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5 font-medium text-primary text-xs'
@@ -259,21 +253,19 @@ export function Hero() {
 						<BsMoonStarsFill size={15} className='text-primary' />
 					</motion.div>
 
-					<motion.h1
-						initial={{ opacity: 0, y: 20 }}
-						animate={{ opacity: 1, y: 0 }}
-						transition={{ duration: 0.6, delay: 0.15 }}
+					<h1
+						aria-label='Tu VTuber con IA, en tu navegador.'
 						className='font-bold font-display text-4xl text-foreground leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl'
 					>
-						Tu VTuber con IA,
+						<MotionWords text='Tu VTuber con IA,' />
 						<br />
-						en tu navegador.
-					</motion.h1>
+						<MotionWords text='en tu navegador.' offset={4} />
+					</h1>
 
 					<motion.p
-						initial={{ opacity: 0, y: 20 }}
+						initial={reduced ? false : { opacity: 0, y: 20 }}
 						animate={{ opacity: 1, y: 0 }}
-						transition={{ duration: 0.6, delay: 0.25 }}
+						transition={{ duration: 0.65, ease: [0.4, 0, 0.2, 1], delay: 0.25 }}
 						className='mt-6 max-w-xl font-sans text-base text-muted-foreground leading-relaxed sm:text-lg'
 					>
 						Carga tu PNGTuber, Live2D o VRM en Sandy Studio. Dale voz, elige qué emociones puede
@@ -282,9 +274,9 @@ export function Hero() {
 					</motion.p>
 
 					<motion.div
-						initial={{ opacity: 0, y: 20 }}
+						initial={reduced ? false : { opacity: 0, y: 20 }}
 						animate={{ opacity: 1, y: 0 }}
-						transition={{ duration: 0.6, delay: 0.35 }}
+						transition={{ duration: 0.65, ease: [0.4, 0, 0.2, 1], delay: 0.35 }}
 						className='mt-8 flex flex-wrap items-center gap-3'
 					>
 						<AuthAction
@@ -297,9 +289,9 @@ export function Hero() {
 					</motion.div>
 
 					<motion.div
-						initial={{ opacity: 0 }}
+						initial={reduced ? false : { opacity: 0 }}
 						animate={{ opacity: 1 }}
-						transition={{ duration: 0.6, delay: 0.45 }}
+						transition={{ duration: 0.65, ease: [0.4, 0, 0.2, 1], delay: 0.45 }}
 						className='mt-10'
 					>
 						<p className='mb-2.5 font-mono text-[11px] text-muted-foreground uppercase tracking-wider'>
@@ -320,7 +312,10 @@ export function Hero() {
 				</motion.div>
 
 				<div className='relative flex justify-center lg:justify-end' style={{ perspective: 1000 }}>
-					<div className='flex w-full max-w-[520px] flex-col gap-4 sm:flex-row'>
+					<div
+						data-entrance='pair'
+						className='flex w-full max-w-[520px] flex-col gap-4 sm:flex-row'
+					>
 						<VtuberMock />
 						<ChatMock />
 					</div>

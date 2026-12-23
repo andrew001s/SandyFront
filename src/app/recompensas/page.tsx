@@ -177,7 +177,10 @@ export default function RecompensasPage() {
 
 	return (
 		<DashboardShell>
-			<div className='mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 py-8 md:px-6'>
+			<div
+				data-entrance='tabs'
+				className='mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 py-8 md:px-6'
+			>
 				<PageHeader
 					tag='Puntos de Canal · Reacciones en Vivo'
 					title='Recompensas de Stream'

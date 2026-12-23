@@ -6,7 +6,10 @@ export const metadata: Metadata = noIndexMetadata;
 
 export default function MantenimientoPage() {
 	return (
-		<div className='mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 py-20 text-center'>
+		<div
+			data-entrance='sequence'
+			className='mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 py-20 text-center'
+		>
 			<div className='flex size-16 items-center justify-center rounded-2xl border border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-[#A78BFA]'>
 				<Wrench className='size-7' />
 			</div>

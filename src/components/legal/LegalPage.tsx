@@ -1,3 +1,4 @@
+import { MotionWords } from '@/components/ui/MotionWords';
 import { ArrowLeft, CalendarClock, Mail, Scale, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 
@@ -99,13 +100,16 @@ export function LegalPage({
 					Volver al inicio
 				</Link>
 
-				<header className='mt-10'>
+				<header data-entrance='heading' className='mt-10'>
 					<span className='inline-flex items-center gap-2 rounded-full border border-[#8B5CF6]/30 bg-[#8B5CF6]/10 px-4 py-1.5 font-semibold text-violet-700 text-xs uppercase tracking-widest dark:text-[#C4B5FD]'>
 						<HeaderIcon size={14} />
 						{badge}
 					</span>
-					<h1 className='mt-5 font-extrabold text-3xl text-zinc-900 leading-[1.05] [font-family:var(--font-unbounded)] sm:text-4xl md:text-5xl dark:text-zinc-50'>
-						{title}
+					<h1
+						aria-label={title}
+						className='mt-5 font-extrabold text-3xl text-zinc-900 leading-[1.05] [font-family:var(--font-unbounded)] sm:text-4xl md:text-5xl dark:text-zinc-50'
+					>
+						<MotionWords text={title} />
 					</h1>
 					<p className='mt-5 max-w-3xl text-base text-zinc-600 leading-relaxed dark:text-zinc-400'>
 						{description}
@@ -122,7 +126,7 @@ export function LegalPage({
 					</div>
 				</header>
 
-				<nav aria-label='Índice' className='mt-12'>
+				<nav aria-label='Índice' data-entrance='rise' className='mt-12'>
 					<p className='mb-4 font-semibold text-muted-foreground text-xs uppercase tracking-widest'>
 						Índice
 					</p>
@@ -145,7 +149,7 @@ export function LegalPage({
 					</ol>
 				</nav>
 
-				<div className='mt-12 space-y-6'>
+				<div data-entrance='sequence' className='mt-12 space-y-6'>
 					{sections.map((section, index) => (
 						<section
 							key={section.id}

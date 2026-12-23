@@ -167,6 +167,7 @@ export function StudioDock({
 	return (
 		<div
 			id='studio-tour-dock'
+			data-entrance='fade'
 			className={`pointer-events-auto absolute ${posClass} z-30 flex min-h-0 select-none items-center gap-1 rounded-2xl border border-border/80 bg-background p-1.5 shadow-lg md:h-fit md:max-h-[calc(100%-2rem)] md:w-[4.25rem] md:flex-col ${className}`}
 		>
 			<div className='flex shrink-0 items-center gap-1 md:w-full md:flex-col'>

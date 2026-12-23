@@ -1,0 +1,96 @@
+@keyframes sandy-word {
+	from {
+		transform: translateY(110%);
+	}
+}
+
+@keyframes sandy-enter {
+	from {
+		opacity: 0;
+		transform: translate(var(--enter-x, 0), var(--enter-y, 16px)) rotate(var(--enter-angle, 0deg))
+			scale(var(--enter-scale, 1));
+	}
+}
+
+@keyframes sandy-fade {
+	from {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:root {
+		--screen-ease: cubic-bezier(0.4, 0, 0.2, 1);
+	}
+
+	.screen-word {
+		display: inline-block;
+		vertical-align: bottom;
+		overflow: clip;
+		padding-block: 0.12em;
+		margin-block: -0.12em;
+	}
+
+	.screen-word > span {
+		display: inline-block;
+		animation: sandy-word 650ms var(--screen-ease) backwards;
+	}
+
+	[data-entrance="nav"] {
+		--enter-y: -16px;
+	}
+
+	[data-entrance="nav"],
+	[data-entrance="rise"],
+	[data-entrance="sequence"] > *,
+	[data-entrance="pair"] > *,
+	[data-entrance="heading"] p,
+	[data-entrance="tabs"] [data-slot="tabs-list"] {
+		animation: sandy-enter 650ms var(--screen-ease) 175ms backwards;
+	}
+
+	[data-entrance="sequence"] > :nth-child(2),
+	[data-entrance="pair"] > :nth-child(2) {
+		animation-delay: 275ms;
+	}
+
+	[data-entrance="sequence"] > :nth-child(n + 3) {
+		animation-delay: 350ms;
+	}
+
+	[data-entrance="pair"] > * {
+		--enter-y: 24px;
+		--enter-scale: 0.95;
+	}
+
+	@media (min-width: 40rem) {
+		[data-entrance="pair"] > :first-child {
+			--enter-x: 40%;
+			--enter-angle: -5deg;
+		}
+		[data-entrance="pair"] > :last-child {
+			--enter-x: -40%;
+			--enter-angle: 5deg;
+		}
+	}
+
+	[data-entrance="tabs"] [data-slot="tabs-content"][data-state="active"] {
+		--enter-y: 8px;
+		animation: sandy-enter 450ms var(--screen-ease) backwards;
+	}
+
+	/* Preserve tour coordinates and fixed positioning in the live studio. */
+	[data-entrance="fade"] {
+		animation: sandy-fade 650ms var(--screen-ease) backwards;
+	}
+
+	[data-entrance="fade"]:focus-within,
+	[data-entrance="rise"]:focus-within,
+	[data-entrance="nav"]:focus-within,
+	[data-entrance="sequence"] > :focus-within,
+	[data-entrance="pair"] > :focus-within,
+	[data-entrance="tabs"] [data-slot="tabs-list"]:focus-within {
+		animation-duration: 0s;
+		animation-delay: 0s;
+	}
+}

@@ -14,7 +14,10 @@ export default async function SettingsPage({
 
 	return (
 		<DashboardShell>
-			<div className='mx-auto flex w-full min-w-0 max-w-6xl flex-1 flex-col px-4 py-8 md:px-6'>
+			<div
+				data-entrance='tabs'
+				className='mx-auto flex w-full min-w-0 max-w-6xl flex-1 flex-col px-4 py-8 md:px-6'
+			>
 				<SettingsPanel defaultTab={tab} />
 			</div>
 		</DashboardShell>

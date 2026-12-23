@@ -6,7 +6,7 @@ export const metadata: Metadata = noIndexMetadata;
 
 export default function SignInPage() {
 	return (
-		<div className='flex min-h-screen items-center justify-center'>
+		<div data-entrance='fade' className='flex min-h-screen items-center justify-center'>
 			<SignIn forceRedirectUrl='/avatar' fallbackRedirectUrl='/avatar' />
 		</div>
 	);

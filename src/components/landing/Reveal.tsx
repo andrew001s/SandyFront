@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import type { ReactNode } from 'react';
 
 type RevealProps = {
@@ -11,14 +11,19 @@ type RevealProps = {
 	amount?: number;
 };
 
-export function Reveal({ children, className, delay = 0, y = 32, amount = 0.2 }: RevealProps) {
+export function Reveal({ children, className, delay = 0, y = 24, amount = 0.2 }: RevealProps) {
+	const reduced = useReducedMotion();
 	return (
 		<motion.div
 			className={className}
-			initial={{ opacity: 0, y }}
+			initial={reduced ? false : { opacity: 0, y }}
 			whileInView={{ opacity: 1, y: 0 }}
 			viewport={{ once: true, amount }}
-			transition={{ duration: 0.7, delay, ease: [0.21, 0.47, 0.32, 0.98] }}
+			transition={{
+				duration: reduced ? 0 : 0.65,
+				delay: reduced ? 0 : delay,
+				ease: [0.4, 0, 0.2, 1],
+			}}
 		>
 			{children}
 		</motion.div>

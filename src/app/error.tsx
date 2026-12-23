@@ -17,7 +17,10 @@ export default function ErrorPage({
 	}, [error, rollbar]);
 
 	return (
-		<div className='flex min-h-[60vh] flex-col items-center justify-center gap-4 px-6 text-center'>
+		<div
+			data-entrance='sequence'
+			className='flex min-h-[60vh] flex-col items-center justify-center gap-4 px-6 text-center'
+		>
 			<h2 className='font-semibold text-2xl'>Algo salió mal</h2>
 			<p className='max-w-md text-muted-foreground text-sm'>
 				Se registró el error en Rollbar y ya podemos revisarlo.
