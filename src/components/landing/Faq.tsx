@@ -12,6 +12,7 @@ import {
 	Tv,
 	User,
 } from 'lucide-react';
+import Image from 'next/image';
 import type { ReactNode } from 'react';
 
 type Faq = {
@@ -147,7 +148,7 @@ export function Faq() {
 			</div>
 
 			<div className='mx-auto max-w-3xl px-4 md:px-6'>
-				<Reveal className='mb-12 text-center'>
+				<Reveal className='mb-4 text-center'>
 					<span className='mb-3 inline-flex items-center gap-2 font-mono text-primary text-xs uppercase tracking-wider'>
 						Centro de dudas
 					</span>
@@ -166,7 +167,16 @@ export function Faq() {
 					</p>
 				</Reveal>
 
-				<div className='space-y-2.5'>
+				<Reveal delay={0.15} className='mx-auto mb-3 w-32 sm:w-40'>
+					<Image
+						src='/landing/sandy-questions.webp'
+						alt=''
+						width={490}
+						height={420}
+						className='h-auto w-full'
+					/>
+				</Reveal>
+				<div className='relative space-y-2.5'>
 					{faqs.map((faq, i) => (
 						<FaqItem key={faq.question} faq={faq} index={i} />
 					))}

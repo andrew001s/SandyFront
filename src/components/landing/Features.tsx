@@ -15,6 +15,7 @@ import {
 	Star,
 	Zap,
 } from 'lucide-react';
+import Image from 'next/image';
 import type { ReactNode } from 'react';
 import { SiGooglegemini, SiKick, SiOpenrouter, SiTwitch, SiYoutube } from 'react-icons/si';
 
@@ -311,9 +312,9 @@ const features: Feature[] = [
 	},
 ];
 
-function FeatureCard({ feature }: { feature: Feature }) {
+function FeatureCard({ feature, index }: { feature: Feature; index: number }) {
 	return (
-		<Reveal className={`${feature.span} col-span-6`}>
+		<Reveal delay={(index % 3) * 0.1} className={`${feature.span} col-span-6`}>
 			<div className='group flex h-full flex-col justify-between rounded-xl border border-border bg-card p-5 transition-all duration-200 hover:border-primary/40 hover:shadow-sm'>
 				<div>
 					{feature.mockup}
@@ -343,22 +344,34 @@ export function Features() {
 				<StarField count={25} seed={5} className='absolute inset-0 opacity-30' />
 			</div>
 			<div className='mx-auto max-w-6xl px-4 md:px-6'>
-				<Reveal className='mb-12 max-w-2xl'>
-					<span className='mb-3 inline-flex items-center gap-2 font-mono text-primary text-xs uppercase tracking-wider'>
-						Arquitectura y capacidades
-					</span>
-					<h2 className='font-bold font-display text-3xl text-foreground tracking-tight sm:text-4xl md:text-5xl'>
-						No es un bot repetitivo.
-						<br />
-						<span className='bg-gradient-to-r from-primary via-[#B8AAFF] to-[#F28BD8] bg-clip-text text-transparent'>
-							Es tu co-animadora en vivo.
+				<div className='mb-8 flex flex-col items-center gap-5 border-border border-b md:flex-row md:items-end md:justify-between'>
+					<Reveal className='max-w-2xl md:pb-10'>
+						<span className='mb-3 inline-flex items-center gap-2 font-mono text-primary text-xs uppercase tracking-wider'>
+							Arquitectura y capacidades
 						</span>
-					</h2>
-				</Reveal>
+						<h2 className='font-bold font-display text-3xl text-foreground tracking-tight sm:text-4xl md:text-5xl'>
+							No es un bot repetitivo.
+							<br />
+							<span className='bg-gradient-to-r from-primary via-[#B8AAFF] to-[#F28BD8] bg-clip-text text-transparent'>
+								Es tu co-animadora en vivo.
+							</span>
+						</h2>
+					</Reveal>
+					<Reveal delay={0.15} className='w-64 shrink-0 md:w-[35%] md:max-w-sm '>
+						<Image
+							src='/landing/sandy-mix.webp'
+							alt=''
+							width={610}
+							height={406}
+							sizes='(min-width: 768px) 35vw, 256px'
+							className='h-auto w-full'
+						/>
+					</Reveal>
+				</div>
 
 				<div className='grid grid-cols-6 gap-4'>
-					{features.map((feature) => (
-						<FeatureCard key={feature.title} feature={feature} />
+					{features.map((feature, index) => (
+						<FeatureCard index={index} key={feature.title} feature={feature} />
 					))}
 				</div>
 			</div>
