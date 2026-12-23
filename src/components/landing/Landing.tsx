@@ -13,6 +13,7 @@ const Features = dynamic(() => import('@/components/landing/Features').then((m) 
 const HowItWorks = dynamic(() =>
 	import('@/components/landing/HowItWorks').then((m) => m.HowItWorks),
 );
+const SandyPlus = dynamic(() => import('@/components/landing/SandyPlus').then((m) => m.SandyPlus));
 const Faq = dynamic(() => import('@/components/landing/Faq').then((m) => m.Faq));
 const Support = dynamic(() => import('@/components/landing/Support').then((m) => m.Support), {
 	ssr: false,
@@ -33,6 +34,7 @@ export function Landing() {
 				<Marquee />
 				<Features />
 				<HowItWorks />
+				<SandyPlus />
 				<Faq />
 				<Support />
 				<Cta />

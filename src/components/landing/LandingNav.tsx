@@ -3,7 +3,6 @@
 import { AuthAction } from '@/components/landing/AuthAction';
 import { useAuth } from '@clerk/nextjs';
 import { Moon, Sun } from 'lucide-react';
-import { motion } from 'motion/react';
 import { useTheme } from 'next-themes';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -12,6 +11,7 @@ import { useEffect, useState } from 'react';
 const links = [
 	{ href: '#features', label: 'Funciones' },
 	{ href: '#como-funciona', label: 'Cómo funciona' },
+	{ href: '#sandy-plus', label: 'Sandy Plus' },
 	{ href: '#faq', label: 'Preguntas' },
 ];
 
@@ -33,12 +33,7 @@ export function LandingNav() {
 	}, []);
 
 	return (
-		<motion.header
-			initial={{ y: -24, opacity: 0 }}
-			animate={{ y: 0, opacity: 1 }}
-			transition={{ duration: 0.5, ease: [0.21, 0.47, 0.32, 0.98] }}
-			className='fixed inset-x-0 top-0 z-50 px-4 pt-3 transition-all'
-		>
+		<header data-entrance='nav' className='fixed inset-x-0 top-0 z-50 px-4 pt-3 transition-all'>
 			<nav
 				className={`mx-auto flex max-w-6xl items-center justify-between rounded-xl px-4 transition-all duration-200 md:px-6 ${
 					scrolled
@@ -67,7 +62,7 @@ export function LandingNav() {
 					</span>
 				</Link>
 
-				<div className='hidden items-center gap-1 md:flex'>
+				<div className='hidden items-center gap-1 lg:flex'>
 					{links.map((link) => (
 						<a
 							key={link.href}
@@ -116,6 +111,6 @@ export function LandingNav() {
 					)}
 				</div>
 			</nav>
-		</motion.header>
+		</header>
 	);
 }

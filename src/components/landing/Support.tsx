@@ -3,9 +3,8 @@
 import { KoFiButton } from '@/components/landing/KoFi';
 import { Reveal } from '@/components/landing/Reveal';
 import { StarField } from '@/components/landing/StarField';
-import { Coffee, Heart } from 'lucide-react';
+import { Heart } from 'lucide-react';
 import Image from 'next/image';
-import Link from 'next/link';
 
 export function Support() {
 	return (
@@ -18,9 +17,13 @@ export function Support() {
 				<Reveal>
 					<div className='relative overflow-hidden rounded-xl border border-border bg-card p-6 shadow-sm backdrop-blur-sm sm:p-8'>
 						<div className='relative flex flex-col items-center gap-6 text-center sm:flex-row sm:text-left'>
-							<div className='flex size-14 shrink-0 items-center justify-center rounded-xl border border-border bg-background text-primary shadow-sm'>
-								<Coffee size={24} />
-							</div>
+							<Image
+								src='/landing/sandy-heart.webp'
+								width={500}
+								height={420}
+								alt=''
+								className='size-32 shrink-0 object-contain lg:size-36'
+							/>
 
 							<div className='flex-1'>
 								<span className='mb-2 inline-flex items-center gap-1.5 font-mono text-primary text-xs uppercase tracking-wider'>
@@ -31,17 +34,9 @@ export function Support() {
 									Si Sandy sumó a tu stream, apoya su desarrollo
 								</h2>
 								<p className='mt-2 font-sans text-muted-foreground text-xs leading-relaxed sm:text-sm'>
-									Sandy Studio mantiene sus funciones gratuitas. Cuando esté disponible, Sandy Plus
-									quita el aviso de apoyo de tus avatares y overlays de OBS por un pago único de USD
-									$3. También puedes apoyar voluntariamente el desarrollo; ese aporte es
-									independiente y no activa Plus.
+									Tu aporte voluntario ayuda a mantener Sandy Studio gratuito. Donar en Ko-fi no
+									activa Sandy Plus.
 								</p>
-								<Link
-									href='/sign-in?redirect_url=%2Fhome'
-									className='mt-3 inline-flex min-h-10 items-center rounded-md border border-border bg-background px-4 font-semibold text-foreground text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2'
-								>
-									Ver Sandy Plus · US$3
-								</Link>
 							</div>
 
 							<div className='flex flex-col items-center gap-3 sm:items-end'>
