@@ -12,7 +12,7 @@ import {
 import { getStoredEdgeTtsConfig, getStoredLocalTtsConfig } from '@/lib/tts-provider';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@clerk/nextjs';
-import { BookmarkPlus, Download, FileJson, Play, Sparkles, Trash2 } from 'lucide-react';
+import { BookmarkPlus, Download, FileJson, Play, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { PersonaEditor } from './PersonaEditor';
@@ -156,24 +156,23 @@ export function SandyCoreConfigPanel({
 
 	return (
 		<Card className='min-w-0 gap-0 overflow-hidden border-border bg-card py-0 shadow-none'>
-			<CardHeader className='flex items-center gap-3 border-border border-b px-4 py-5 sm:px-6'>
-				<Sparkles className='size-5 shrink-0 text-primary' aria-hidden='true' />
+			<CardHeader className='flex items-center gap-3 px-5 py-6 sm:px-8'>
 				<div className='min-w-0 space-y-1'>
 					<CardTitle className='break-words text-lg'>
-						{characterName ? `Personalidad de ${characterName}` : 'Personalidad del personaje'}
+						{characterName ? `${characterName}` : 'Perfil del personaje'}
 					</CardTitle>
 					<CardDescription>
 						Guarda los ajustes para aplicar los cambios en la próxima conversación.
 					</CardDescription>
 				</div>
 			</CardHeader>
-			<CardContent className='space-y-6 px-4 py-5 sm:px-6'>
+			<CardContent className='px-5 pb-6 sm:px-8'>
 				<PersonaEditor
 					key={editorVersion}
 					profile={config.persona_profile}
 					onChange={(persona_profile) => onConfigChange({ ...config, persona_profile })}
 				/>
-				<details>
+				<details className='mb-5 open:space-y-4'>
 					<summary className='cursor-pointer border-border border-t pt-5 font-medium text-sm hover:text-primary'>
 						Importar desde JSON o descargar plantilla
 					</summary>

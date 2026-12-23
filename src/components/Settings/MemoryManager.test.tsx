@@ -131,3 +131,49 @@ it('muestra carga, error y lista vacía tras reintentar', async () => {
 	fireEvent.click(modal.getByText('Reintentar'));
 	expect(await modal.findByText('Todavía no hay recuerdos guardados.')).toBeVisible();
 });
+
+it('compara los planes sin inventar el uso cuando falla la consulta', async () => {
+	vi.mocked(backendClient.get).mockReset().mockRejectedValueOnce(new Error('offline'));
+	render(<PermanentMemory options={{ enabled: false }} update={vi.fn()} />);
+	await screen.findByText('No se pudo consultar el uso de memoria.');
+	expect(screen.getByText(/Límites predeterminados/)).toBeInTheDocument();
+	expect(
+		screen
+			.getAllByRole('row')
+			.filter((row) => within(row).queryAllByRole('cell').length > 0)
+			.map((row) =>
+				within(row)
+					.getAllByRole('cell')
+					.map((cell) => cell.textContent),
+			),
+	).toEqual([
+		['50', '500'],
+		['3', '15'],
+		['3', '5'],
+		['Sí', 'Sí'],
+		['No', 'Sí'],
+		['No', 'Sí'],
+	]);
+	expect(screen.queryByRole('progressbar')).toBeNull();
+});
+
+it('da prioridad a los límites del servidor', async () => {
+	render(<PermanentMemory options={{ enabled: false }} update={vi.fn()} />);
+	await screen.findByText('2 de 50 recuerdos');
+	expect(screen.queryByText(/Límites predeterminados/)).toBeNull();
+	expect(screen.getAllByRole('cell', { name: '50' })).toHaveLength(2);
+});
+
+it('permite volver a consultar el uso sin salir de los ajustes', async () => {
+	vi.mocked(backendClient.get)
+		.mockReset()
+		.mockRejectedValueOnce(new Error('offline'))
+		.mockResolvedValueOnce({
+			data: { count: 4, plan: 'free', plans: { free: quota, plus: quota } },
+		});
+	render(<PermanentMemory options={{ enabled: false }} update={vi.fn()} />);
+	fireEvent.click(await screen.findByRole('button', { name: 'Reintentar' }));
+	await screen.findByText('4 de 50 recuerdos');
+	expect(screen.queryByText(/Límites predeterminados/)).toBeNull();
+	expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+});

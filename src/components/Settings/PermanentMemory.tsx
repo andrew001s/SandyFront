@@ -23,7 +23,8 @@ export function PermanentMemory({
 		}
 	}
 	const [usage, setUsage] = useState<Usage>();
-	const [failed, setFailed] = useState(false);
+	const [attempt, setAttempt] = useState(0);
+	const [failedAttempt, setFailedAttempt] = useState<number>();
 	useEffect(() => {
 		const controller = new AbortController();
 		backendClient
@@ -32,16 +33,16 @@ export function PermanentMemory({
 				if (!controller.signal.aborted) setUsage(data);
 			})
 			.catch(() => {
-				if (!controller.signal.aborted) setFailed(true);
+				if (!controller.signal.aborted) setFailedAttempt(attempt);
 			});
 		return () => controller.abort();
-	}, []);
+	}, [attempt]);
 	return (
-		<section className='space-y-4 rounded-xl border border-border/70 bg-background/50 p-3.5'>
-			<div className='flex items-center justify-between gap-4'>
+		<section className='space-y-5 rounded-xl border border-border/70 bg-background/50 p-4 sm:p-5'>
+			<div className='flex items-start justify-between gap-4'>
 				<div>
-					<h3 className='font-medium text-sm'>Memoria permanente</h3>
-					<p className='mt-1 max-w-2xl text-muted-foreground text-xs leading-relaxed'>
+					<h3 className='font-semibold text-base'>Memoria permanente</h3>
+					<p className='mt-1 max-w-prose text-muted-foreground text-sm leading-relaxed'>
 						Todos tus personajes comparten los recuerdos de tu cuenta. Al activarla, Sandy Studio
 						procesa las transcripciones incluso si usas IA local. El modelo elegido recibe los
 						recuerdos relevantes. Desactivarla conserva lo guardado.
@@ -88,9 +89,23 @@ export function PermanentMemory({
 					/>
 				</div>
 			) : (
-				<p className='text-muted-foreground text-xs'>
-					{failed ? 'No se pudo consultar el uso de memoria.' : 'Consultando tu plan…'}
-				</p>
+				<div className='flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-sm'>
+					<output>
+						{failedAttempt === attempt
+							? 'No se pudo consultar el uso de memoria.'
+							: 'Consultando tu plan…'}
+					</output>
+					{failedAttempt === attempt && (
+						<Button
+							type='button'
+							size='sm'
+							variant='outline'
+							onClick={() => setAttempt((value) => value + 1)}
+						>
+							Reintentar
+						</Button>
+					)}
+				</div>
 			)}
 			{usage && (
 				<MemoryManager

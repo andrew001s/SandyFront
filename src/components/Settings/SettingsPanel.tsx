@@ -15,7 +15,7 @@ import { useServiceStatus } from '@/hooks/useServiceStatus';
 import type { SavedCharacterProfile } from '@/lib/character-profiles';
 import { storeEdgeTtsConfig, storeLocalTtsConfig } from '@/lib/tts-provider';
 import { Lock } from 'lucide-react';
-import { Bot, Cpu, Mic, Power, Volume2 } from 'lucide-react';
+import { Bot, Mic, Power, UserRound, Volume2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { LiveAutonomy } from './LiveAutonomy';
 
@@ -132,44 +132,31 @@ export function SettingsPanel({ defaultTab }: { defaultTab?: string } = {}) {
 					<Tabs
 						value={activeTab}
 						onValueChange={(value) => setActiveTab(resolveTab(value))}
-						className='space-y-4'
+						className='min-w-0 gap-5'
 					>
-						<TabsList className='grid h-auto w-full grid-cols-3 gap-1.5 rounded-lg border border-border/70 bg-card p-1.5 lg:h-10 lg:grid-cols-5 lg:gap-1 lg:p-1'>
-							<TabsTrigger
-								value='sandy'
-								className='flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-1 py-1 font-medium font-sans text-xs transition-colors data-[state=active]:bg-primary/10 data-[state=active]:font-semibold data-[state=active]:text-primary lg:h-8 lg:min-h-0 lg:flex-row lg:gap-1.5 lg:px-2 lg:py-0'
-							>
-								<Cpu className='size-3.5 shrink-0 text-primary' />
-								<span>Personalidad</span>
-							</TabsTrigger>
-							<TabsTrigger
-								value='ai'
-								className='flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-1 py-1 font-medium font-sans text-xs transition-colors data-[state=active]:bg-primary/10 data-[state=active]:font-semibold data-[state=active]:text-primary lg:h-8 lg:min-h-0 lg:flex-row lg:gap-1.5 lg:px-2 lg:py-0'
-							>
-								<Bot className='size-3.5 shrink-0 text-primary' />
-								<span>Modelos IA</span>
-							</TabsTrigger>
-							<TabsTrigger
-								value='voice'
-								className='flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-1 py-1 font-medium font-sans text-xs transition-colors data-[state=active]:bg-primary/10 data-[state=active]:font-semibold data-[state=active]:text-primary lg:h-8 lg:min-h-0 lg:flex-row lg:gap-1.5 lg:px-2 lg:py-0'
-							>
-								<Volume2 className='size-3.5 shrink-0 text-primary' />
-								<span>Voz</span>
-							</TabsTrigger>
-							<TabsTrigger
-								value='speech'
-								className='flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-1 py-1 font-medium font-sans text-xs transition-colors data-[state=active]:bg-primary/10 data-[state=active]:font-semibold data-[state=active]:text-primary lg:h-8 lg:min-h-0 lg:flex-row lg:gap-1.5 lg:px-2 lg:py-0'
-							>
-								<Mic className='size-3.5 shrink-0 text-primary' />
-								<span>Micrófono</span>
-							</TabsTrigger>
-							<TabsTrigger
-								value='services'
-								className='flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-1 py-1 font-medium font-sans text-xs transition-colors data-[state=active]:bg-primary/10 data-[state=active]:font-semibold data-[state=active]:text-primary lg:h-8 lg:min-h-0 lg:flex-row lg:gap-1.5 lg:px-2 lg:py-0'
-							>
-								<Power className='size-3.5 shrink-0 text-primary' />
-								<span>Servicios</span>
-							</TabsTrigger>
+						<TabsList
+							variant='line'
+							aria-label='Configuración'
+							className='w-full justify-start overflow-x-auto border-b p-0'
+						>
+							{(
+								[
+									['sandy', 'Personalidad', UserRound],
+									['ai', 'Modelos IA', Bot],
+									['voice', 'Voz', Volume2],
+									['speech', 'Micrófono', Mic],
+									['services', 'Servicios', Power],
+								] as const
+							).map(([value, label, Icon]) => (
+								<TabsTrigger
+									key={value}
+									value={value}
+									className='h-11 flex-none px-3 after:bg-primary data-[state=active]:text-primary group-data-[orientation=horizontal]/tabs:after:bottom-0 dark:data-[state=active]:text-primary'
+								>
+									<Icon aria-hidden='true' />
+									{label}
+								</TabsTrigger>
+							))}
 						</TabsList>
 
 						<TabsContent value='sandy' className='mt-0'>
