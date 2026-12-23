@@ -6,6 +6,8 @@ import type { CustomComponentStepPayload, OnboardingContext } from '@onboardjs/c
 import type { StepComponentProps } from '@onboardjs/react';
 
 export type OnboardingFlowData = {
+	path?: 'avatar' | 'ai';
+	control?: 'camera' | 'mic' | 'keys';
 	twitchConnected?: boolean;
 	kickConnected?: boolean;
 	youtubeConnected?: boolean;
@@ -22,7 +24,7 @@ export type OnboardingFlowData = {
 	edgeTts?: EdgeTtsConfig;
 	localTts?: LocalTtsConfig;
 	voiceTestSignature?: string;
-	avatarMode?: 'pngtuber' | 'live2d' | 'vrm';
+	avatarMode?: 'pngtuber' | 'live2d' | 'livliv' | 'vrm';
 	sttProvider?: 'azure' | 'browser' | 'local';
 	azureSpeechKey?: string;
 	azureRegion?: string;

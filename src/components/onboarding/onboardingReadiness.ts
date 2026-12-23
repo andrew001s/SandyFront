@@ -27,7 +27,7 @@ export function onboardingReadiness(data: OnboardingFlowData) {
 		(data.ttsProvider === 'local_tts'
 			? Boolean(data.localTts?.baseUrl?.trim() && data.localTts.voice.trim())
 			: Boolean(data.fishAudioKey?.trim() && data.voiceId?.trim()));
-	return [
+	const [responses, voiceRow, microphone, avatar, chat] = [
 		{
 			step: 'ai',
 			label: 'Respuestas de IA',
@@ -57,7 +57,7 @@ export function onboardingReadiness(data: OnboardingFlowData) {
 			step: 'vtube-studio',
 			label: 'Avatar',
 			status: data.avatarMode
-				? `${{ pngtuber: 'PNGTuber', live2d: 'Live2D', vrm: 'VRM' }[data.avatarMode]} elegido, se prepara en el estudio`
+				? `${{ pngtuber: 'PNGTuber', live2d: 'Live2D', livliv: 'LivLiv', vrm: 'VRM' }[data.avatarMode]} elegido, se prepara en el estudio`
 				: 'Elegir en el estudio',
 		},
 		{
@@ -69,4 +69,29 @@ export function onboardingReadiness(data: OnboardingFlowData) {
 					: 'Sin conexión comprobada',
 		},
 	];
+	if (data.path === 'avatar')
+		return [
+			avatar,
+			{
+				step: 'controls',
+				label: 'Controles',
+				status: data.control
+					? `${{ camera: 'Cámara', mic: 'Micrófono', keys: 'Atajos' }[data.control]} · Activar en el estudio`
+					: 'Elegir en el estudio',
+			},
+		];
+	if (data.path === 'ai')
+		return [
+			avatar,
+			{
+				step: 'sandy-core',
+				label: 'Personalidad',
+				status: data.personaProfile?.name || 'Personalizar en el estudio',
+			},
+			responses,
+			voiceRow,
+			microphone,
+			chat,
+		];
+	return [responses, voiceRow, microphone, avatar, chat];
 }

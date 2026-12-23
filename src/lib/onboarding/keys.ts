@@ -76,3 +76,24 @@ export function markOnboardingDismissed(userId?: string | null) {
 		// ignore storage errors
 	}
 }
+
+export function rememberStudioEntry(userId?: string | null, path?: 'avatar' | 'ai') {
+	if (!userId) return;
+	try {
+		sessionStorage.setItem(`sandy:first-entry:${userId}`, '1');
+		if (path) localStorage.setItem(`sandy:tour-path:${userId}`, path);
+	} catch {
+		/* La navegación no depende del almacenamiento local. */
+	}
+}
+
+export function studioEntry(userId: string) {
+	try {
+		return {
+			first: sessionStorage.getItem(`sandy:first-entry:${userId}`) === '1',
+			avatarOnly: localStorage.getItem(`sandy:tour-path:${userId}`) === 'avatar',
+		};
+	} catch {
+		return { first: false, avatarOnly: false };
+	}
+}

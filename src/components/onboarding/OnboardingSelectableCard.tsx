@@ -19,6 +19,7 @@ export function OnboardingSelectableCard({
 }) {
 	return (
 		<button
+			data-motion-row
 			type='button'
 			aria-pressed={selected}
 			onClick={onClick}

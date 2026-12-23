@@ -17,9 +17,14 @@ export const openNewsModal = () => {
 	}
 };
 
-export function NewsModal() {
+export function NewsModal({
+	skipAutomatic = false,
+	blocked = false,
+	onReadyChange,
+}: { skipAutomatic?: boolean; blocked?: boolean; onReadyChange?: (ready: boolean) => void }) {
 	const router = useRouter();
 	const [isOpen, setIsOpen] = useState(false);
+	const [skipOnMount] = useState(skipAutomatic);
 
 	const handleClose = useCallback(() => {
 		setIsOpen(false);
@@ -38,28 +43,30 @@ export function NewsModal() {
 	}, [handleClose, router]);
 
 	useEffect(() => {
-		const handleOpenEvent = () => setIsOpen(true);
-		window.addEventListener(OPEN_NEWS_MODAL_EVENT, handleOpenEvent);
-
+		if (skipOnMount) {
+			onReadyChange?.(true);
+			return;
+		}
 		try {
-			const lastSeenVersion = window.localStorage.getItem(SANDY_NEWS_STORAGE_KEY);
-			if (lastSeenVersion !== CURRENT_NEWS_VERSION) {
-				const timer = window.setTimeout(() => {
-					setIsOpen(true);
-				}, 600);
-				return () => {
-					window.clearTimeout(timer);
-					window.removeEventListener(OPEN_NEWS_MODAL_EVENT, handleOpenEvent);
-				};
+			if (window.localStorage.getItem(SANDY_NEWS_STORAGE_KEY) !== CURRENT_NEWS_VERSION) {
+				setIsOpen(true);
+				return;
 			}
 		} catch {
-			// localStorage no disponible o bloqueado
+			/* El recorrido sigue disponible aunque no haya almacenamiento. */
 		}
+		onReadyChange?.(true);
+	}, [skipOnMount, onReadyChange]);
 
-		return () => {
-			window.removeEventListener(OPEN_NEWS_MODAL_EVENT, handleOpenEvent);
+	useEffect(() => {
+		if (blocked) return;
+		const open = () => {
+			onReadyChange?.(false);
+			setIsOpen(true);
 		};
-	}, []);
+		window.addEventListener(OPEN_NEWS_MODAL_EVENT, open);
+		return () => window.removeEventListener(OPEN_NEWS_MODAL_EVENT, open);
+	}, [blocked, onReadyChange]);
 
 	return (
 		<Dialog
@@ -69,7 +76,10 @@ export function NewsModal() {
 				else setIsOpen(true);
 			}}
 		>
-			<DialogContent className='max-h-[92dvh] w-[92vw] max-w-[430px] gap-0 overflow-y-auto border-0 bg-transparent p-0 shadow-2xl sm:max-w-[460px] [&>button]:hidden'>
+			<DialogContent
+				onCloseAutoFocus={() => onReadyChange?.(true)}
+				className='max-h-[92dvh] w-[92vw] max-w-[430px] gap-0 overflow-y-auto border-0 bg-transparent p-0 shadow-2xl sm:max-w-[460px] [&>button]:hidden'
+			>
 				<div className='relative flex flex-col overflow-hidden rounded-[32px] border border-indigo-400/20 bg-[#161233]'>
 					<button
 						type='button'

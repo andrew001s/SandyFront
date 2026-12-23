@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioIntro } from '@/components/tour/StudioIntro';
 import {
 	fetchOnboardingCompleted,
 	isOnboardingComplete,
@@ -8,27 +9,34 @@ import {
 } from '@/lib/onboarding/keys';
 import { useAuth } from '@clerk/nextjs';
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
-export function RequireOnboarding() {
+export function RequireOnboarding({ studio = false }: { studio?: boolean }) {
+	const [ready, setReady] = useState<string | null>(null);
 	const router = useRouter();
 	const { isLoaded, isSignedIn, userId, getToken } = useAuth();
 
 	useEffect(() => {
-		if (!isLoaded || !isSignedIn) {
+		if (!isLoaded || !isSignedIn || !userId) {
 			return;
 		}
 
 		// El localStorage evita el parpadeo mientras responde el backend, pero no
 		// decide: quien manda es el ajuste de la cuenta.
 		if (isOnboardingComplete(userId) || isOnboardingDismissed(userId)) {
+			setReady(userId);
 			return;
 		}
 
 		let cancelled = false;
 
 		const decidir = async () => {
-			const completado = await fetchOnboardingCompleted(await getToken());
+			let completado: boolean | null;
+			try {
+				completado = await fetchOnboardingCompleted(await getToken());
+			} catch {
+				completado = null;
+			}
 			if (cancelled) {
 				return;
 			}
@@ -37,11 +45,13 @@ export function RequireOnboarding() {
 			// alguien que ya lo hizo, solo porque falló una petición, es peor que
 			// dejarlo pasar: en la siguiente carga se vuelve a intentar.
 			if (completado === null) {
+				setReady(userId);
 				return;
 			}
 
 			if (completado) {
 				markOnboardingComplete(userId);
+				setReady(userId);
 				return;
 			}
 
@@ -55,5 +65,7 @@ export function RequireOnboarding() {
 		};
 	}, [isLoaded, isSignedIn, router, userId, getToken]);
 
-	return null;
+	return studio && isSignedIn && userId && ready === userId ? (
+		<StudioIntro key={userId} userId={userId} />
+	) : null;
 }

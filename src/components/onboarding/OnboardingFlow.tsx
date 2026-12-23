@@ -7,6 +7,11 @@ import {
 	isOnboardingComplete,
 	markOnboardingComplete,
 } from '@/lib/onboarding/keys';
+import {
+	DEFAULT_EDGE_VOICE,
+	DEFAULT_LOCAL_TTS_URL,
+	DEFAULT_LOCAL_TTS_VOICE,
+} from '@/lib/tts-provider';
 import { useAuth } from '@clerk/nextjs';
 import { OnboardingProvider } from '@onboardjs/react';
 import { useRouter } from 'next/navigation';
@@ -14,6 +19,7 @@ import { useEffect, useState } from 'react';
 import { OnboardingShell } from './OnboardingShell';
 import type { OnboardingFlowData, SandyOnboardingContext } from './onboarding.types';
 import { steps } from './onboardingSteps';
+import { PreviewRestartContext } from './useOnboardingDraft';
 
 export function onboardingDataFromSettings(settings: SettingsPayload): OnboardingFlowData {
 	return {
@@ -44,7 +50,38 @@ export function onboardingDataFromSettings(settings: SettingsPayload): Onboardin
 	};
 }
 
-export function OnboardingFlow() {
+export function OnboardingFlow({ preview = false }: { preview?: boolean }) {
+	if (process.env.NODE_ENV === 'development' && preview) return <OnboardingPreview />;
+	return <AccountOnboarding />;
+}
+
+function OnboardingPreview() {
+	const { isLoaded, isSignedIn, userId } = useAuth();
+	const [run, setRun] = useState(0);
+	if (!isLoaded || !isSignedIn || !userId) return null;
+	return (
+		<PreviewRestartContext.Provider value={() => setRun((n) => n + 1)}>
+			<OnboardingProvider<SandyOnboardingContext>
+				key={`${userId}:${run}`}
+				steps={steps}
+				flowId='sandy-preview'
+				initialContext={{
+					flowData: {
+						localApiUrl: 'http://localhost:11434',
+						localModel: '',
+						ttsProvider: 'edge_tts',
+						edgeTts: { voice: DEFAULT_EDGE_VOICE },
+						localTts: { baseUrl: DEFAULT_LOCAL_TTS_URL, voice: DEFAULT_LOCAL_TTS_VOICE },
+					},
+				}}
+			>
+				<OnboardingShell />
+			</OnboardingProvider>
+		</PreviewRestartContext.Provider>
+	);
+}
+
+function AccountOnboarding() {
 	const router = useRouter();
 	const { isLoaded, isSignedIn, userId, getToken } = useAuth();
 	const [loaded, setLoaded] = useState<{ owner: string; data: OnboardingFlowData } | null>(null);

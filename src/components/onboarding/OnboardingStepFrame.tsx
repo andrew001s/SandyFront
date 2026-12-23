@@ -1,4 +1,5 @@
 'use client';
+import { StepTitle } from './StepTitle';
 
 import type { ReactNode } from 'react';
 
@@ -12,17 +13,14 @@ export function OnboardingStepFrame({
 	children: ReactNode;
 }) {
 	return (
-		<div className='space-y-7'>
+		<div data-motion-frame className='space-y-7'>
 			<div className='space-y-3'>
-				<h1
-					data-onboarding-title
-					tabIndex={-1}
-					className='font-bold font-display text-2xl tracking-tight outline-none sm:text-3xl'
-				>
-					{title}
-				</h1>
+				<StepTitle title={title} />
 				{description && (
-					<p className='max-w-[65ch] text-muted-foreground text-sm leading-relaxed sm:text-base'>
+					<p
+						data-motion-description
+						className='max-w-[65ch] text-muted-foreground text-sm leading-relaxed sm:text-base'
+					>
 						{description}
 					</p>
 				)}

@@ -10,44 +10,28 @@ import { useUser } from '@clerk/nextjs';
 import { useTheme } from 'next-themes';
 import { usePathname } from 'next/navigation';
 import { NextStep, NextStepProvider, useNextStep } from 'nextstepjs';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { PostHogUserIdentification } from './PostHogUserIdentification';
-function DashboardTourLauncher() {
+function CloseTourOnLeave() {
 	const pathname = usePathname();
-	const { isLoaded, isSignedIn, user } = useUser();
-	const { startNextStep, closeNextStep } = useNextStep();
-	const startedForUser = useRef<string | null>(null);
+	const { closeNextStep } = useNextStep();
 	useEffect(() => {
-		if (!isLoaded || !isSignedIn || pathname !== '/avatar' || !user?.id) {
-			return;
-		}
-		if (typeof window === 'undefined') {
-			return;
-		}
-		const storageKey = `${DASHBOARD_TOUR_STORAGE_KEY}:${user.id}`;
-		if (window.localStorage.getItem(storageKey) === '1' || startedForUser.current === user.id) {
-			return;
-		}
-		const timer = window.setTimeout(() => {
-			startedForUser.current = user.id;
-			startNextStep('dashboard-tour');
-		}, 700);
-		return () => {
-			window.clearTimeout(timer);
-		};
-	}, [isLoaded, isSignedIn, pathname, startNextStep, user?.id]);
-	useEffect(() => {
-		if (pathname === '/avatar') {
-			return;
-		}
-		closeNextStep();
-	}, [closeNextStep, pathname]);
+		if (pathname !== '/avatar') closeNextStep();
+	}, [pathname, closeNextStep]);
 	return null;
 }
 export function AppProviders({ children }: { children: ReactNode }) {
 	const pathname = usePathname();
 	const isAppRoute = pathname !== '/';
 	const { user } = useUser();
+	function finishTour() {
+		if (!user?.id) return;
+		try {
+			window.localStorage.setItem(`${DASHBOARD_TOUR_STORAGE_KEY}:${user.id}`, '1');
+		} catch {
+			/* No bloquear el cierre si no hay almacenamiento. */
+		}
+	}
 	const { resolvedTheme, theme } = useTheme();
 	const activeTheme = resolvedTheme ?? theme ?? 'dark';
 	const isLightTheme = activeTheme === 'light';
@@ -76,14 +60,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
 						arrowStyle={{
 							color: isLightTheme ? '#ffffff' : '#0b1020',
 						}}
-						onComplete={() => {
-							if (typeof window === 'undefined' || !user?.id) return;
-							window.localStorage.setItem(`${DASHBOARD_TOUR_STORAGE_KEY}:${user.id}`, '1');
-						}}
-						onSkip={() => {
-							if (typeof window === 'undefined' || !user?.id) return;
-							window.localStorage.setItem(`${DASHBOARD_TOUR_STORAGE_KEY}:${user.id}`, '1');
-						}}
+						onComplete={finishTour}
+						onSkip={finishTour}
 						disableConsoleLogs
 						overlayZIndex={1400}
 					>
@@ -91,7 +69,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
 							<StatusProviderBot>
 								<MessagesProvider>
 									<GlobalAudioPlayer />
-									<DashboardTourLauncher />
+									<CloseTourOnLeave />
 									{children}
 								</MessagesProvider>
 							</StatusProviderBot>

@@ -23,6 +23,7 @@ import {
 	Volume2,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { ControlStep } from './ControlStep';
 
 export type {
 	OnboardingFlowData,
@@ -31,6 +32,7 @@ export type {
 } from '@/components/onboarding/onboarding.types';
 
 const stepMeta = {
+	controls: { title: 'Controles', description: '' },
 	welcome: {
 		title: '¡Bienvenido a Sandy Studio!',
 		description:
@@ -67,8 +69,7 @@ const stepMeta = {
 	},
 	'vtube-studio': {
 		title: 'Elige el formato de tu avatar',
-		description:
-			'PNGTuber, Live2D y VRM funcionan dentro del estudio. Allí cargarás el modelo y prepararás sus expresiones.',
+		description: 'Podrás cargar tu modelo en el estudio.',
 	},
 	completed: {
 		title: 'Revisa antes de entrar al estudio',
@@ -139,6 +140,13 @@ export const steps: OnboardingStep<SandyOnboardingContext>[] = [
 		skipToStep: 'completed',
 	},
 	{
+		id: 'controls',
+		type: 'CUSTOM_COMPONENT',
+		component: ControlStep,
+		payload: { ...stepMeta.controls, componentKey: 'controls' },
+		nextStep: 'completed',
+	},
+	{
 		id: 'completed',
 		type: 'CUSTOM_COMPONENT',
 		component: CompletedStep,
@@ -147,9 +155,12 @@ export const steps: OnboardingStep<SandyOnboardingContext>[] = [
 	},
 ];
 
-export const stepOrder = steps.map((step) => step.id) as OnboardingStepId[];
+export const stepOrder = steps
+	.filter((step) => step.id !== 'controls')
+	.map((step) => step.id) as OnboardingStepId[];
 
 export const stepLabels: Record<OnboardingStepId, string> = {
+	controls: 'Controles',
 	welcome: 'Bienvenida',
 	theme: 'Apariencia',
 	connections: 'Conexiones',
@@ -162,6 +173,7 @@ export const stepLabels: Record<OnboardingStepId, string> = {
 };
 
 export const onboardingStepsIcons: Record<OnboardingStepId, ReactNode> = {
+	controls: <Mic className='size-4' />,
 	welcome: <Sparkles className='size-4' />,
 	theme: <Palette className='size-4' />,
 	connections: <GitBranch className='size-4' />,
@@ -171,4 +183,18 @@ export const onboardingStepsIcons: Record<OnboardingStepId, ReactNode> = {
 	speech: <Mic className='size-4' />,
 	'vtube-studio': <MonitorSpeaker className='size-4' />,
 	completed: <Check className='size-4' />,
+};
+
+export const routes: Record<'avatar' | 'ai', OnboardingStepId[]> = {
+	avatar: ['welcome', 'vtube-studio', 'controls', 'completed'],
+	ai: [
+		'welcome',
+		'vtube-studio',
+		'sandy-core',
+		'ai',
+		'voice',
+		'speech',
+		'connections',
+		'completed',
+	],
 };

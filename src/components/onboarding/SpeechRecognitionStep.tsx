@@ -9,10 +9,11 @@ import { OnboardingOfficialDocs } from './OnboardingOfficialDocs';
 import { OnboardingSelectableCard } from './OnboardingSelectableCard';
 import { OnboardingStepFrame } from './OnboardingStepFrame';
 import type { StepProps } from './onboarding.types';
-import { useOnboardingDraft } from './useOnboardingDraft';
+import { useOnboardingDraft, usePreviewRestart } from './useOnboardingDraft';
 
 export function SpeechRecognitionStep({ payload }: StepProps) {
 	const { data, update } = useOnboardingDraft();
+	const preview = Boolean(usePreviewRestart());
 	const [supported, setSupported] = useState<boolean | null>(null);
 	const [regionOpen, setRegionOpen] = useState(false);
 	const [languageOpen, setLanguageOpen] = useState(false);
@@ -27,10 +28,11 @@ export function SpeechRecognitionStep({ payload }: StepProps) {
 		setSupported(available);
 		if (!data.sttProvider)
 			void update({
-				sttProvider: getStoredSttProvider() ?? (available ? 'browser' : 'azure'),
+				sttProvider:
+					(preview ? undefined : getStoredSttProvider()) ?? (available ? 'browser' : 'azure'),
 				language: data.language ?? 'es-ES',
 			});
-	}, [data.sttProvider, data.language, update]);
+	}, [preview, data.sttProvider, data.language, update]);
 	const provider = data.sttProvider;
 	return (
 		<OnboardingStepFrame title={payload.title} description={payload.description}>

@@ -49,7 +49,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 							<DashboardActions />
 						</header>
 					)}
-					<NewsModal />
+					{pathname !== '/avatar' && <NewsModal />}
 					<div
 						className={
 							isAvatarStudio

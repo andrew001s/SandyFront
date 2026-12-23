@@ -89,7 +89,11 @@ export async function submitOnboardingSettings(
 	complete = false,
 ) {
 	const payload = buildOnboardingSettingsPayload(flowData);
-	if (flowData.avatarMode) localStorage.setItem(AVATAR_SOFTWARE_STORAGE_KEY, flowData.avatarMode);
+	if (flowData.avatarMode)
+		localStorage.setItem(
+			AVATAR_SOFTWARE_STORAGE_KEY,
+			flowData.avatarMode === 'livliv' ? 'live2d' : flowData.avatarMode,
+		);
 
 	if (complete) payload.onboarding_completed = true;
 	const result = Object.keys(payload).length ? await saveSettings(payload, { token }) : null;

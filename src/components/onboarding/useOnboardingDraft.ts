@@ -51,3 +51,9 @@ export function useOnboardingDraft() {
 	if (!context) throw new Error('El borrador necesita OnboardingDraftProvider.');
 	return context;
 }
+
+// El modo de prueba nunca se serializa con el borrador de la cuenta.
+export const PreviewRestartContext = createContext<(() => void) | null>(null);
+export function usePreviewRestart() {
+	return useContext(PreviewRestartContext);
+}

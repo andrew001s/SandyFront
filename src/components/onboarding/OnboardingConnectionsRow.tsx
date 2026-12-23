@@ -8,7 +8,7 @@ import { YoutubeAuthProvider, useYoutubeAuthContext } from '@/context/YoutubeAut
 import { type ReactNode, useEffect } from 'react';
 import { SiKick, SiTwitch, SiYoutube } from 'react-icons/si';
 import type { OnboardingFlowData } from './onboarding.types';
-import { useOnboardingDraft } from './useOnboardingDraft';
+import { useOnboardingDraft, usePreviewRestart } from './useOnboardingDraft';
 
 function ConnectionTile({
 	title,
@@ -28,7 +28,10 @@ function ConnectionTile({
 	onDisconnect: () => void;
 }) {
 	return (
-		<div className='flex flex-wrap items-center justify-between gap-3 border-border border-b py-4 last:border-0'>
+		<div
+			data-motion-row
+			className='flex flex-wrap items-center justify-between gap-3 border-border border-b py-4 last:border-0'
+		>
 			<div className='flex min-w-0 items-center gap-3'>
 				{connected && avatarSrc ? (
 					<Avatar className='size-10'>
@@ -121,7 +124,35 @@ function YoutubeTile() {
 		/>
 	);
 }
+function PreviewConnections() {
+	const { data, update } = useOnboardingDraft();
+	return (
+		<div>
+			<p className='text-muted-foreground text-sm'>
+				Conexiones simuladas. No se vinculará ninguna cuenta.
+			</p>
+			{(
+				[
+					['Twitch', 'twitchConnected', SiTwitch],
+					['Kick', 'kickConnected', SiKick],
+					['YouTube', 'youtubeConnected', SiYoutube],
+				] as const
+			).map(([title, key, Icon]) => (
+				<ConnectionTile
+					key={key}
+					title={title}
+					icon={<Icon />}
+					connected={Boolean(data[key])}
+					loading={false}
+					onConnect={() => void update({ [key]: true })}
+					onDisconnect={() => void update({ [key]: false })}
+				/>
+			))}
+		</div>
+	);
+}
 export function OnboardingConnectionsRow() {
+	if (usePreviewRestart()) return <PreviewConnections />;
 	return (
 		<div>
 			<TwitchAuthProvider>
