@@ -4,7 +4,7 @@ import { useAppSettings } from '@/context/AppSettingsContext';
 import { useState } from 'react';
 import { AutonomyControls, type Smart } from './AutonomyControls';
 
-export function LiveAutonomy({ connected }: { connected: string[] }) {
+export function LiveAutonomy() {
 	const { settings, refreshSettings } = useAppSettings();
 	const [draft, setDraft] = useState<Smart>();
 	const [status, setStatus] = useState('');
@@ -25,7 +25,6 @@ export function LiveAutonomy({ connected }: { connected: string[] }) {
 	return (
 		<fieldset disabled={!settings || status === 'Guardando…'} className='space-y-3'>
 			<AutonomyControls
-				connected={connected}
 				value={draft ?? settings?.smart_chat}
 				update={(next) => {
 					setDraft(next);

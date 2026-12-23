@@ -13,14 +13,7 @@ export function beginConversation() {
 	};
 }
 
-export function streamActivity(
-	type: string,
-	event?: { trigger?: string; id?: string; timestamp?: string },
-) {
-	if (type === 'avatar_trigger' && event?.trigger && event.id && event.timestamp) {
-		for (const session of sessions)
-			session.event(event.id, event.trigger, Date.parse(event.timestamp));
-	}
+export function streamActivity(type: string) {
 	if (type === 'speech' || type === 'avatar_trigger' || type === 'microphone')
 		for (const session of sessions) session.activity();
 }

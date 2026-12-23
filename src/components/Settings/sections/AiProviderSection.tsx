@@ -38,7 +38,6 @@ import { AutonomyControls } from '../AutonomyControls';
 import { PermanentMemory } from '../PermanentMemory';
 
 type AiProviderSectionProps = {
-	connected?: string[];
 	hideAutonomy?: boolean;
 	form: SettingsFormState;
 	geminiState: string;
@@ -69,7 +68,6 @@ const PROVIDER_LABELS: Record<AiProvider, string> = {
 };
 
 export function AiProviderSection({
-	connected,
 	hideAutonomy,
 	form,
 	geminiState,
@@ -826,7 +824,6 @@ export function AiProviderSection({
 			{!hideAutonomy && (
 				<AutonomyControls
 					value={form.smart_chat}
-					connected={connected}
 					update={(value) => updateField('smart_chat', value)}
 				/>
 			)}

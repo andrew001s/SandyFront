@@ -91,10 +91,7 @@ export function SettingsPanel({ defaultTab }: { defaultTab?: string } = {}) {
 	// El estado sale del backend, no de StatusContext: ese booleano vive en
 	// localStorage y lo escriben también la conexión de Twitch y la reconexión de
 	// perfil, así que estaba en true con el servicio parado y bloqueaba el formulario.
-	const { isRunning: serviceRunning, serviceStatus } = useServiceStatus();
-	const connected = Object.entries(serviceStatus?.platforms ?? {})
-		.filter(([, platform]) => platform?.connected)
-		.map(([name]) => name);
+	const { isRunning: serviceRunning } = useServiceStatus();
 	const applyCharacterProfile = (profile: SavedCharacterProfile) => {
 		updateTtsProvider(profile.tts_provider);
 		updateField('voice_id', profile.voice_id ?? '');
@@ -125,7 +122,7 @@ export function SettingsPanel({ defaultTab }: { defaultTab?: string } = {}) {
 						</p>
 					</div>
 				)}
-				{locked && <LiveAutonomy connected={connected} />}
+				{locked && <LiveAutonomy />}
 				<SettingsHeader isBusy={isBusy || locked} isSaving={isSaving} onSave={handleSave} />
 
 				<fieldset disabled={locked} className='contents'>
@@ -174,7 +171,6 @@ export function SettingsPanel({ defaultTab }: { defaultTab?: string } = {}) {
 
 						<TabsContent value='ai' className='mt-0'>
 							<AiProviderSection
-								connected={connected}
 								hideAutonomy={locked}
 								form={form}
 								geminiState={geminiState}

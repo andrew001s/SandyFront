@@ -10,7 +10,7 @@ vi.mock('@/context/AppSettingsContext', () => ({
 	}),
 }));
 it('guarda solo el bloque de chat sin alterar sus demás preferencias durante el directo', async () => {
-	render(<LiveAutonomy connected={['twitch']} />);
+	render(<LiveAutonomy />);
 	fireEvent.click(screen.getByRole('switch', { name: 'Conversaciones autónomas' }));
 	fireEvent.click(screen.getByText('Aplicar en directo'));
 	await waitFor(() =>

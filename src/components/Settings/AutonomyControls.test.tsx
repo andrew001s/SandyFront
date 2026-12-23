@@ -2,15 +2,15 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it } from 'vitest';
 import { AutonomyControls, type Smart } from './AutonomyControls';
-function Panel({ connected = ['twitch'] }: { connected?: string[] }) {
+function Panel() {
 	const [value, set] = useState<Smart>({});
-	return <AutonomyControls value={value} update={set} connected={connected} />;
+	return <AutonomyControls value={value} update={set} />;
 }
 function toggle(name: string) {
 	fireEvent.click(screen.getByRole('switch', { name }));
 }
-function open(connected?: string[]) {
-	render(<Panel connected={connected} />);
+function open() {
+	render(<Panel />);
 	toggle('Conversaciones autónomas');
 }
 it('39 despliega controles al activar', () => {
@@ -63,25 +63,21 @@ it('44 selecciona motivos', () => {
 	}
 });
 
-it('45 distingue las alertas de los temas posteriores', () => {
-	open();
+it('no ofrece comentarios posteriores aunque la cuenta tenga eventos guardados', () => {
+	render(
+		<AutonomyControls
+			value={{ autonomy: true, options: { events: true, triggers: ['raid'] } }}
+			update={() => undefined}
+		/>,
+	);
+	expect(screen.queryByText('Acontecimientos recientes')).toBeNull();
+	expect(screen.queryByText('Eventos para comentar después')).toBeNull();
 	expect(screen.queryByText('Raids')).toBeNull();
-	toggle('Acontecimientos recientes');
-	toggle('Raids');
-	expect(screen.getByRole('switch', { name: 'Raids' })).toBeChecked();
-});
-
-it('46 muestra eventos de las plataformas conectadas', () => {
-	open(['youtube']);
-	toggle('Acontecimientos recientes');
-	expect(screen.queryByText('Raids')).toBeNull();
-	expect(screen.getByText('Suscripciones regaladas')).toBeVisible();
 });
 
 it('47 restablece todos los controles', () => {
 	open();
-	toggle('Acontecimientos recientes');
-	toggle('Raids');
+
 	fireEvent.change(screen.getByLabelText('Silencio mínimo'), { target: { value: '20' } });
 	fireEvent.click(screen.getByText('Restablecer valores'));
 	expect(screen.getByLabelText('Silencio mínimo')).toHaveValue('90');
@@ -93,7 +89,7 @@ it('48 ofrece los mismos controles a Free y Plus', () => {
 		const value = { plan, autonomy: true };
 		const view = render(<AutonomyControls value={value} update={() => undefined} />);
 		expect(screen.getAllByRole('slider')).toHaveLength(3);
-		expect(screen.getByText('Acontecimientos recientes')).toBeVisible();
+		expect(screen.getByText('Nuevos temas')).toBeVisible();
 		view.unmount();
 	}
 });

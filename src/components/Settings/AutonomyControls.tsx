@@ -2,8 +2,8 @@ import type { SettingsPayload } from '@/api/settings';
 import { Switch } from '@/components/ui/switch';
 import { type Preferences, preferences } from '@/lib/autonomyOptions';
 export type Smart = NonNullable<SettingsPayload['smart_chat']>;
-type Props = { value?: Smart; update: (next: Smart) => void; connected?: string[] };
-export function AutonomyControls({ value = {}, update, connected = [] }: Props) {
+type Props = { value?: Smart; update: (next: Smart) => void };
+export function AutonomyControls({ value = {}, update }: Props) {
 	const options = preferences(value.options);
 	const change = (patch: Partial<Preferences>) =>
 		update({ ...value, options: { ...options, ...patch } });
@@ -72,7 +72,6 @@ export function AutonomyControls({ value = {}, update, connected = [] }: Props) 
 									['history', 'Conversaciones anteriores'],
 									['pending', 'Temas pendientes'],
 									['new_topics', 'Nuevos temas'],
-									['events', 'Acontecimientos recientes'],
 								] as const
 							).map(([key, label]) => (
 								<div className='flex items-center justify-between gap-2 text-sm' key={key}>
@@ -86,51 +85,6 @@ export function AutonomyControls({ value = {}, update, connected = [] }: Props) 
 							))}
 						</div>
 					</fieldset>
-					{options.events && (
-						<fieldset className='space-y-3 rounded-lg bg-muted/40 p-3'>
-							<legend className='px-1 font-medium text-sm'>Eventos para comentar después</legend>
-							<p className='text-muted-foreground text-xs'>
-								Tu VTuber podrá retomar el evento más reciente durante los próximos 10 minutos. Las
-								alertas actuales se mantienen.
-							</p>
-							<div className='grid @lg:grid-cols-2 gap-3'>
-								{(
-									[
-										['raid', 'Raids', ['twitch']],
-										['follow', 'Seguidores', ['twitch', 'kick']],
-										['subscribe', 'Suscripciones y renovaciones', ['twitch', 'kick', 'youtube']],
-										['sub_gift', 'Suscripciones regaladas', ['twitch', 'kick', 'youtube']],
-										['cheer', 'Bits y aportes', ['twitch', 'kick', 'youtube']],
-										['channel_point_reward', 'Canjes de recompensas', ['twitch', 'kick']],
-									] as const
-								)
-									.filter(([, , platforms]) =>
-										platforms.some((platform) => connected.includes(platform)),
-									)
-									.map(([key, label]) => (
-										<div key={key} className='flex items-center justify-between gap-2 text-sm'>
-											{label}
-											<Switch
-												aria-label={label}
-												checked={options.triggers.includes(key)}
-												onCheckedChange={(enabled) =>
-													change({
-														triggers: enabled
-															? [...options.triggers, key]
-															: options.triggers.filter((item) => item !== key),
-													})
-												}
-											/>
-										</div>
-									))}
-							</div>
-							{!connected.length && (
-								<p className='text-muted-foreground text-xs'>
-									Conecta una plataforma para seleccionar eventos.
-								</p>
-							)}
-						</fieldset>
-					)}
 					<button
 						type='button'
 						className='text-primary text-sm hover:underline'

@@ -198,7 +198,7 @@ const StreamChat = () => {
 					return;
 				}
 
-				streamActivity(normalizedType, parsedData);
+				streamActivity(normalizedType);
 				if (normalizedType === 'speech') {
 					if (!speechText) {
 						return;

@@ -173,7 +173,7 @@ it('transmite el evento por el flujo externo', async () => {
 	}
 });
 import { streamActivity, watchActivity } from '@/lib/conversationActivity';
-it('recibe el disparador sin reenviar los datos del usuario', async () => {
+it('no vuelve a comentar una alerta aunque haya preferencias antiguas', async () => {
 	vi.useFakeTimers();
 	const session = createAutonomousTurn({ ai_provider: 'local' }, vi.fn());
 	const stop = watchActivity(session);
@@ -183,17 +183,9 @@ it('recibe el disparador sin reenviar los datos del usuario', async () => {
 			enabled: true,
 			options: { idle: false, events: true, triggers: ['raid'] },
 		});
-		streamActivity('avatar_trigger', {
-			trigger: 'raid',
-			id: 'a',
-			timestamp: new Date().toISOString(),
-		});
+		streamActivity('avatar_trigger');
 		await vi.advanceTimersByTimeAsync(90000);
-		expect(backendClient.post).toHaveBeenCalledWith(
-			'/ai/local/context',
-			expect.objectContaining({ event: 'raid' }),
-			expect.anything(),
-		);
+		expect(backendClient.post).not.toHaveBeenCalled();
 	} finally {
 		session.stop();
 		stop();
