@@ -11,23 +11,23 @@ Comprueba la rama y el estado de Git antes de trabajar. El código actual preval
 
 ## Desarrollo
 
-El proyecto declara Node 24 y pnpm 10.8.1. Desde la raíz, con pnpm disponible:
+El proyecto declara Node 24 y Bun 1.5.0. Desde la raíz, con Bun disponible:
 
 ```sh
-pnpm install
-pnpm dev
+bun install --frozen-lockfile
+bun run dev
 ```
 
 En otra terminal, selecciona las comprobaciones pertinentes:
 
 ```sh
-pnpm exec tsc --noEmit
-pnpm exec biome check src/components/Settings
-pnpm exec vitest run src/components/Settings src/api/autonomy.test.ts src/lib/autonomy.test.ts src/lib/autonomyOptions.test.ts
+bun run tsc --noEmit
+bun run biome check src/components/Settings
+bun run vitest run src/components/Settings src/api/autonomy.test.ts src/lib/autonomy.test.ts src/lib/autonomyOptions.test.ts
 git diff --check
 ```
 
-Usa `pnpm test` para la suite completa. Revisa los cambios en archivos de bloqueo y evita mezclar actualizaciones de dependencias ajenas a la tarea. El script de desarrollo prepara los recursos de VAD. El cliente usa `NEXT_PUBLIC_API_URL` y por defecto apunta a `http://localhost:8000`.
+Usa `bun run test` para la suite completa. Usa solo Bun para gestionar dependencias. Revisa los cambios en `bun.lock` y evita mezclar actualizaciones de dependencias ajenas a la tarea. El script de desarrollo prepara los recursos de VAD. El cliente usa `NEXT_PUBLIC_API_URL` y por defecto apunta a `http://localhost:8000`.
 
 ## Frontera con SandyCore
 

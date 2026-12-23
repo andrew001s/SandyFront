@@ -16,7 +16,7 @@ it('09 restablece sin conservar eventos elegidos', () => {
 });
 let s: Autonomy;
 let n = 0;
-const generate = vi.fn(async (_signal: AbortSignal, _event?: string) => `Tema ${++n}`);
+const generate = vi.fn<ConstructorParameters<typeof Autonomy>[0]>(async () => `Tema ${++n}`);
 const tick = (seconds: number) => vi.advanceTimersByTimeAsync(seconds * 1000);
 beforeEach(() => {
 	vi.useFakeTimers();

@@ -85,7 +85,7 @@ Fecha: 2 de diciembre de 2026
 
 ## Registro local de diagnóstico
 
-Al activar **Diagnóstico local** durante desarrollo, Sandy escribe automáticamente la sesión más reciente en `docs/research/tracking-session-latest.json`. El archivo incluye métricas de rendimiento, pérdidas, confianza, estabilidad y asociación de manos, además de ángulos entre falanges; excluye video, imágenes, audio y coordenadas de landmarks. Para el RMS de manos se usan los puntos de una mano ya detectada, sin visibilidad por punto. Se conservan como máximo 1200 muestras y el archivo está excluido de Git para evitar compartir accidentalmente sesiones locales. La ruta de escritura solo responde en `pnpm dev`; en producción no está disponible.
+Al activar **Diagnóstico local** durante desarrollo, Sandy escribe automáticamente la sesión más reciente en `docs/research/tracking-session-latest.json`. El archivo incluye métricas de rendimiento, pérdidas, confianza, estabilidad y asociación de manos, además de ángulos entre falanges; excluye video, imágenes, audio y coordenadas de landmarks. Para el RMS de manos se usan los puntos de una mano ya detectada, sin visibilidad por punto. Se conservan como máximo 1200 muestras y el archivo está excluido de Git para evitar compartir accidentalmente sesiones locales. La ruta de escritura solo responde en `bun run dev`; en producción no está disponible.
 
 Si se requiere revisar una sesión, Codex puede leer directamente ese archivo del workspace en vez de pedir que se adjunte manualmente.
 

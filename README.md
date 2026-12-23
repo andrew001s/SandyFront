@@ -30,8 +30,8 @@ SandyFront es una aplicación web moderna construida con Next.js para conectar d
 
 Asegúrate de tener instalados los siguientes programas:
 
-- Node.js (versión 18 o superior)
-- pnpm (versión 8 o superior)
+- Node.js 24
+- Bun 1.5.0 (único gestor de paquetes; usa solo `bun.lock`)
 - Acceso a la configuración de Azure Speech Services y Fish Audio desde la app
 
 ## Instalación
@@ -44,7 +44,7 @@ Asegúrate de tener instalados los siguientes programas:
 
 2. Instala las dependencias:
    ```bash
-   pnpm install
+   bun install --frozen-lockfile
    ```
 
 3. Crea un archivo .env y configura las siguientes variables:
@@ -61,17 +61,17 @@ Asegúrate de tener instalados los siguientes programas:
 
 ## Scripts disponibles
 
-- `pnpm dev`: Inicia el servidor de desarrollo con Turbopack
-- `pnpm build`: Construye la aplicación para producción
-- `pnpm start`: Inicia el servidor de producción
-- `pnpm lint`: Ejecuta Biome para analizar el código
-- `pnpm format`: Formatea el código usando Biome
+- `bun run dev`: Inicia el servidor de desarrollo con Turbopack
+- `bun run build`: Construye la aplicación para producción
+- `bun run start`: Inicia el servidor de producción
+- `bun run lint`: Ejecuta Biome para analizar el código
+- `bun run format`: Formatea el código usando Biome
 
 ## Uso
 
 1. Inicia el servidor de desarrollo:
    ```bash
-   pnpm dev
+   bun run dev
    ```
 
 2. Abre tu navegador en http://localhost:3000

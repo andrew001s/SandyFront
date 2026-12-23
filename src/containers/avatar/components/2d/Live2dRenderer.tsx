@@ -142,8 +142,7 @@ export function applyLive2dFocusPoint(
 
 /** Applies local face-tracker values to the common Cubism parameters when supported. */
 export function applyLive2dFaceTracking(
-	// biome-ignore lint/suspicious/noExplicitAny: dynamic Live2D model instance
-	coreModel: any,
+	coreModel: { setParameterValueById?: (id: string, value: number) => void } | null | undefined,
 	frame: import('@/lib/avatar2d/types').Avatar2dFaceTracking,
 ): void {
 	if (!coreModel?.setParameterValueById) return;

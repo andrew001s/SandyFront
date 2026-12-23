@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Autonomy } from './autonomy';
-const generate = vi.fn(async (_signal: AbortSignal) => 'Hola');
+const generate = vi.fn<ConstructorParameters<typeof Autonomy>[0]>(async () => 'Hola');
 let session: Autonomy;
 beforeEach(() => {
 	vi.useFakeTimers();

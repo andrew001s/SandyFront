@@ -46,19 +46,18 @@ jobs:
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=sha,format=short
 
-      - name: Prepare build environment
-        env:
-          ENV_CONTENT: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_CONTENT" ]; then
-            printf "%s\n" "$ENV_CONTENT" > .env.production
-            echo "✅ .env.production preparado para build de Next.js."
-          fi
-
       - name: Build and push Docker image
         uses: docker/build-push-action@v7
+        env:
+          ENV_CONTENT: ${{ secrets.ENV_FILE }}
         with:
           context: .
+          pull: true
+          secret-envs: |
+            build_env=ENV_CONTENT
+          no-cache-filters: |
+            base
+            builder
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

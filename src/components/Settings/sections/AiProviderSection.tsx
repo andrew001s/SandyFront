@@ -114,7 +114,7 @@ export function AiProviderSection({
 	const localModelOptimizing = /Optimizando el modelo/i.test(localModelStatus);
 	const localModelPreparing = /Preparando el modelo local/i.test(localModelStatus);
 	const localModelCancelling = /Cancelando descarga/i.test(localModelStatus);
-	const _localModelBusy =
+	const localModelBusy =
 		localModelDownloading || localModelPreparing || localModelOptimizing || localModelCancelling;
 	const localModelCancelled = /Descarga cancelada/i.test(localModelStatus);
 	const localModelErrorDetail = localModelError
@@ -385,10 +385,7 @@ export function AiProviderSection({
 							))}
 						</div>
 					)}
-					{(localModelDownloading ||
-						localModelPreparing ||
-						localModelOptimizing ||
-						localModelCancelling) && (
+					{localModelBusy && (
 						<Button
 							type='button'
 							variant='link'
