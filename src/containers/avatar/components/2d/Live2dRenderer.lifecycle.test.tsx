@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Live2dRenderer } from './Live2dRenderer';
 
 const runtime = vi.hoisted(() => ({
+	start: vi.fn(),
+	on: vi.fn(),
 	stop: vi.fn(),
 	destroy: vi.fn(),
 	destroyModel: vi.fn(),
@@ -19,6 +21,7 @@ vi.mock('pixi.js', () => ({
 	Application: class {
 		screen = { width: 800, height: 600 };
 		stage = { addChild: runtime.addChild };
+		start = runtime.start;
 		stop = runtime.stop;
 		destroy = runtime.destroy;
 	},
@@ -51,7 +54,7 @@ describe('Live2D render resource lifecycle', () => {
 		runtime.from.mockResolvedValue({
 			destroy: runtime.destroyModel,
 			scale: { set: vi.fn() },
-			internalModel: { on: vi.fn(), off: runtime.off },
+			internalModel: { on: runtime.on, off: runtime.off },
 		});
 	});
 	afterEach(() => {
@@ -63,14 +66,17 @@ describe('Live2D render resource lifecycle', () => {
 	it('stops Pixi and destroys GPU resources and observers when the preview unmounts', async () => {
 		const { unmount } = render(<Live2dRenderer config={avatar2dManager.getState().live2d} />);
 		await waitFor(() => expect(runtime.addChild).toHaveBeenCalledOnce());
+		expect(runtime.start).toHaveBeenCalledOnce();
+		expect(runtime.on).toHaveBeenCalledWith('beforeModelUpdate', expect.any(Function));
+		const listener = runtime.on.mock.calls.find(([event]) => event === 'beforeModelUpdate')?.[1];
 		unmount();
-		expect(runtime.stop).toHaveBeenCalledOnce();
+		await waitFor(() => expect(runtime.stop).toHaveBeenCalledOnce());
 		expect(runtime.destroy).toHaveBeenCalledWith(false, {
 			children: true,
 			texture: true,
 			baseTexture: true,
 		});
-		expect(runtime.off).toHaveBeenCalledWith('beforeModelUpdate');
+		expect(runtime.off).toHaveBeenCalledWith('beforeModelUpdate', listener);
 		expect(runtime.cancelFrame).toHaveBeenCalled();
 		expect(runtime.disconnectObserver).toHaveBeenCalledOnce();
 		expect(live2dStore.getPackage()?.modelName).toBe('Prueba');

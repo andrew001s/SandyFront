@@ -1,3 +1,4 @@
+import { KOFI_URL } from '@/lib/links';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SupportPurchaseButton } from './SupportPurchaseButton';
@@ -53,7 +54,7 @@ describe('support purchase dialog', () => {
 		expect(screen.getByRole('button', { name: /Obtener Sandy Plus/ })).toBeInTheDocument();
 		expect(screen.getByRole('link', { name: /Apoyar voluntariamente/ })).toHaveAttribute(
 			'href',
-			'https://ko-fi.com/shandrew',
+			KOFI_URL,
 		);
 	});
 
