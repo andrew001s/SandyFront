@@ -33,7 +33,13 @@ export type PlatformStatus = {
 	running: boolean;
 };
 
+export type TikTokSupervision = {
+	phase: 'waiting' | 'connecting' | 'live' | 'retrying' | 'recovering' | 'ended' | 'failed';
+	attempt: number;
+	retry_after: number | null;
+};
 export type ServiceStatus = {
+	tiktok_supervision?: TikTokSupervision | null;
 	user_id: string;
 	running: boolean;
 	armed: boolean;
@@ -45,6 +51,9 @@ export type ServiceStatus = {
 		twitch?: PlatformStatus;
 		kick?: PlatformStatus;
 		youtube?: PlatformStatus;
+		tiktok?: PlatformStatus & {
+			status: 'linked' | 'unlinked' | 'connecting' | 'connected' | 'offline' | 'error';
+		};
 	};
 };
 
@@ -64,6 +73,21 @@ export type RewardConfig = {
 	image_url?: string | null;
 };
 
+export type TikTokGift = Omit<RewardConfig, 'platform' | 'cost'> & {
+	platform: 'tiktok';
+	cost: number | null;
+};
+export type StreamReward = RewardConfig | TikTokGift;
+
+export type TikTokCatalog = {
+	status: 'ready' | 'unlinked' | 'unavailable';
+	gifts: TikTokGift[];
+};
+
+export async function getTikTokCatalog(): Promise<TikTokCatalog> {
+	return (await backendClient.get<TikTokCatalog>('/rewards/tiktok')).data;
+}
+
 export type RewardsResponse = {
 	twitch: RewardConfig[];
 	kick: RewardConfig[];
@@ -74,7 +98,40 @@ export async function getRewards(): Promise<RewardsResponse> {
 	return response.data;
 }
 
-export async function saveRewards(rewards: RewardConfig[]): Promise<unknown> {
+export async function saveRewards(rewards: StreamReward[]): Promise<unknown> {
 	const response = await backendClient.post('/rewards', { rewards });
 	return response.data;
+}
+
+export async function previewGift(
+	data: {
+		viewer: string;
+		gift: string;
+		cost: number;
+		count: number;
+		enabled: boolean;
+		prompt: string;
+	},
+	signal?: AbortSignal,
+) {
+	const result = await backendClient.post<{ text: string; diamonds: number; intensity: number }>(
+		'/rewards/tiktok/preview',
+		data,
+		{ signal },
+	);
+	return result.data;
+}
+
+type SocialSimulation = { prompt: string } & (
+	| { kind: 'follow' | 'share'; viewer: string }
+	| { kind: 'like'; milestone: number; multiplier: 1 | 2 | 5 | 10 }
+);
+export async function previewSocial(data: SocialSimulation, signal: AbortSignal) {
+	return (
+		await backendClient.post<{ text: string; next_goal?: number }>(
+			'/rewards/tiktok/social/preview',
+			data,
+			{ signal },
+		)
+	).data;
 }

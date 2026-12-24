@@ -1,5 +1,6 @@
 'use client';
 
+import { getSettings, saveSettings } from '@/api/settings';
 import { Button } from '@/components/ui/button';
 import {
 	DEFAULT_VRM_BACKGROUND_STATE,
@@ -8,10 +9,23 @@ import {
 	type VrmBackgroundState,
 	fileToDataUrl,
 } from '@/lib/avatar/vrmBackground';
+import { vrmManager } from '@/lib/avatar/vrmManager';
 import {
+	type SavedVrmScene,
+	type VrmSceneCameraState,
+	deleteVrmScene,
+	getCloudSyncableVrmScenes,
+	getSavedVrmScenes,
+	normalizeSavedVrmScenes,
+	saveVrmScene,
+} from '@/lib/avatar/vrmScenes';
+import { useAuth } from '@clerk/nextjs';
+import {
+	BookmarkPlus,
 	Check,
 	Image as ImageIcon,
 	Palette,
+	Play,
 	RotateCcw,
 	Sliders,
 	Trash2,
@@ -19,21 +33,153 @@ import {
 	X,
 } from 'lucide-react';
 import Image from 'next/image';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 interface Props {
 	state: VrmBackgroundState;
 	onChange: (next: VrmBackgroundState) => void;
 	onClose: () => void;
+	getCameraState?: () => VrmSceneCameraState;
+	onApplyCamera?: (camera: VrmSceneCameraState) => void;
 }
 
-export function VrmStudioBackgroundPanel({ state, onChange, onClose }: Props) {
+export function VrmStudioBackgroundPanel({
+	state,
+	onChange,
+	onClose,
+	getCameraState,
+	onApplyCamera,
+}: Props) {
 	const [activeTab, setActiveTab] = useState<'presets' | 'color' | 'image'>(
 		state.mode === 'image' ? 'image' : state.mode === 'color' ? 'color' : 'presets',
 	);
 	const [tempColor, setTempColor] = useState<string>(state.customColor || '#18181b');
+	const [savedScenes, setSavedScenes] = useState<SavedVrmScene[]>([]);
+	const [cloudScenes, setCloudScenes] = useState<SavedVrmScene[]>([]);
+	const [cloudStatus, setCloudStatus] = useState<'loading' | 'ready' | 'error' | 'signed_out'>(
+		'loading',
+	);
+	const [sceneName, setSceneName] = useState('');
+	const [sceneSaveError, setSceneSaveError] = useState(false);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
+	const { getToken, isLoaded: isAuthLoaded, isSignedIn, userId } = useAuth();
+	const activeUserId = useRef(userId);
+	activeUserId.current = userId;
+
+	useEffect(() => setSavedScenes(getSavedVrmScenes()), []);
+	useEffect(() => {
+		let cancelled = false;
+		setCloudScenes([]);
+		setCloudStatus('loading');
+		if (!isAuthLoaded) return;
+		if (!isSignedIn || !userId) {
+			setCloudStatus('signed_out');
+			return;
+		}
+		void (async () => {
+			try {
+				const token = await getToken();
+				const response = await getSettings({ token });
+				if (cancelled || activeUserId.current !== userId) return;
+				const accountScenes = normalizeSavedVrmScenes(response.settings?.vrm_scenes);
+				setCloudScenes(accountScenes);
+				setSavedScenes(mergeScenes(getSavedVrmScenes(), accountScenes));
+				setCloudStatus('ready');
+			} catch (error) {
+				if (cancelled) return;
+				console.error('No se pudieron cargar las escenas de la cuenta:', error);
+				setCloudStatus('error');
+			}
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, [getToken, isAuthLoaded, isSignedIn, userId]);
+
+	const persistCloudScenes = async (next: SavedVrmScene[]) => {
+		if (!userId || cloudStatus !== 'ready') return false;
+		const owner = userId;
+		try {
+			const token = await getToken();
+			if (activeUserId.current !== owner) return false;
+			const response = await saveSettings(
+				{ vrm_scenes: getCloudSyncableVrmScenes(next) },
+				{ token },
+			);
+			if (activeUserId.current !== owner) return false;
+			setCloudScenes(normalizeSavedVrmScenes(response.settings?.vrm_scenes ?? next));
+			return true;
+		} catch (error) {
+			console.error('No se pudieron sincronizar las escenas:', error);
+			setCloudStatus('error');
+			return false;
+		}
+	};
+
+	const handleSaveScene = () => {
+		const next = saveVrmScene(sceneName, state, vrmManager.getIdleSettings(), getCameraState?.());
+		if (!next) {
+			setSceneSaveError(true);
+			return;
+		}
+		setSavedScenes(mergeScenes(next, cloudScenes));
+		setSceneName('');
+		setSceneSaveError(false);
+		const savedScene = next.find(
+			(scene) => scene.name.toLocaleLowerCase() === sceneName.trim().toLocaleLowerCase(),
+		);
+		if (savedScene?.background.mode === 'image') {
+			toast.info(
+				'La escena se guardó en este dispositivo; los fondos con imagen no se sincronizan.',
+			);
+			if (cloudScenes.some((scene) => scene.id === savedScene.id)) {
+				void persistCloudScenes(cloudScenes.filter((scene) => scene.id !== savedScene.id));
+			}
+		} else if (cloudStatus === 'ready' && savedScene) {
+			void persistCloudScenes([
+				...cloudScenes.filter(
+					(scene) =>
+						scene.id !== savedScene.id &&
+						scene.name.toLocaleLowerCase() !== savedScene.name.toLocaleLowerCase(),
+				),
+				savedScene,
+			]).then((synced) => {
+				if (synced) toast.success('Escena sincronizada con tu cuenta');
+				else toast.error('La escena quedó guardada aquí, pero falló la sincronización');
+			});
+		} else if (cloudStatus === 'signed_out') {
+			toast.info('Inicia sesión para sincronizar esta escena entre tus dispositivos.');
+		}
+	};
+
+	const handleApplyScene = (scene: SavedVrmScene) => {
+		onChange(scene.background);
+		vrmManager.setIdleSettings(scene.idle);
+		if (scene.camera) onApplyCamera?.(scene.camera);
+		toast.success(`Escena "${scene.name}" aplicada`);
+	};
+
+	const handleDeleteScene = (id: string) => {
+		const next = deleteVrmScene(id);
+		if (next) {
+			setSavedScenes(next);
+			setSceneSaveError(false);
+			if (cloudScenes.some((scene) => scene.id === id)) {
+				void persistCloudScenes(cloudScenes.filter((scene) => scene.id !== id)).then((synced) => {
+					if (!synced) toast.error('No se pudo eliminar la escena de tu cuenta.');
+				});
+			}
+		} else {
+			setSceneSaveError(true);
+		}
+	};
+
+	function mergeScenes(local: SavedVrmScene[], cloud: SavedVrmScene[]): SavedVrmScene[] {
+		const merged = new Map(cloud.map((scene) => [scene.id, scene]));
+		for (const scene of local) merged.set(scene.id, scene);
+		return [...merged.values()];
+	}
 
 	const handleSelectPreset = (presetId: VrmBackgroundPresetId) => {
 		const next: VrmBackgroundState = {
@@ -135,6 +281,88 @@ export function VrmStudioBackgroundPanel({ state, onChange, onClose }: Props) {
 					</Button>
 				</div>
 			</div>
+
+			<section
+				aria-label='Escenas guardadas'
+				className='space-y-2 rounded-xl border border-border/60 bg-muted/20 p-2.5'
+			>
+				<div className='flex items-center justify-between gap-2'>
+					<div className='min-w-0'>
+						<h4 className='font-semibold text-xs'>Escenas</h4>
+						<p className='text-[10px] text-muted-foreground'>Fondo, cámara e idle · cuenta</p>
+					</div>
+					<div className='flex min-w-0 gap-1.5'>
+						<input
+							aria-label='Nombre de la escena'
+							className='h-8 w-32 rounded-md border border-border bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring'
+							maxLength={28}
+							onChange={(event) => {
+								setSceneName(event.target.value);
+								setSceneSaveError(false);
+							}}
+							onKeyDown={(event) => {
+								if (event.key === 'Enter' && sceneName.trim()) handleSaveScene();
+							}}
+							placeholder='Nombre'
+							value={sceneName}
+						/>
+						<Button
+							aria-label='Guardar escena actual'
+							disabled={!sceneName.trim() || cloudStatus === 'loading'}
+							onClick={handleSaveScene}
+							size='icon'
+							title='Guardar fondo y movimiento actuales'
+							variant='outline'
+						>
+							<BookmarkPlus className='size-3.5' />
+						</Button>
+					</div>
+				</div>
+				{savedScenes.length > 0 ? (
+					<ul className='max-h-24 space-y-1 overflow-y-auto'>
+						{savedScenes.map((scene) => (
+							<li className='flex items-center gap-1.5' key={scene.id}>
+								<button
+									aria-label={`Aplicar escena ${scene.name}`}
+									className='flex h-8 min-w-0 flex-1 items-center gap-2 truncate rounded-md border border-border/70 bg-background/70 px-2 text-left text-xs hover:border-primary/50 hover:bg-primary/5'
+									onClick={() => handleApplyScene(scene)}
+									type='button'
+								>
+									<Play aria-hidden='true' className='size-3 shrink-0 text-primary' />
+									<span className='truncate'>{scene.name}</span>
+								</button>
+								<Button
+									aria-label={`Eliminar escena ${scene.name}`}
+									onClick={() => handleDeleteScene(scene.id)}
+									size='icon'
+									title={`Eliminar ${scene.name}`}
+									variant='ghost'
+								>
+									<Trash2 className='size-3.5' />
+								</Button>
+							</li>
+						))}
+					</ul>
+				) : (
+					<p className='text-[10px] text-muted-foreground'>
+						Guarda una escena para reutilizarla luego.
+					</p>
+				)}
+				<p className='text-[10px] text-muted-foreground'>
+					{cloudStatus === 'ready'
+						? 'Las escenas sin imagen se sincronizan con tu cuenta.'
+						: cloudStatus === 'signed_out'
+							? 'Inicia sesión para sincronizar escenas.'
+							: cloudStatus === 'error'
+								? 'No se pudo conectar con Sandy Studio; el guardado queda en este dispositivo.'
+								: 'Conectando con Sandy Studio…'}
+				</p>
+				{sceneSaveError && (
+					<p role='alert' className='text-[10px] text-destructive'>
+						No se pudo actualizar la biblioteca de escenas.
+					</p>
+				)}
+			</section>
 
 			{/* Pestañas de Modo */}
 			<div className='grid grid-cols-3 gap-1 rounded-xl border border-border/60 bg-muted/40 p-1 text-xs'>

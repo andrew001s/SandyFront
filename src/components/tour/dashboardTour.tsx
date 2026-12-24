@@ -1,15 +1,5 @@
 'use client';
-import {
-	Box,
-	Coffee,
-	Mic,
-	Palette,
-	PanelLeft,
-	SlidersHorizontal,
-	Smile,
-	Sparkles,
-	Tv,
-} from 'lucide-react';
+import { Box, Mic, Palette, SlidersHorizontal, Smile, Sparkles, Tv } from 'lucide-react';
 import type { Tour } from 'nextstepjs';
 export const DASHBOARD_TOUR_STORAGE_KEY = 'sandy-studio-tour-v3-seen';
 export const dashboardTourSteps: Tour[] = [
@@ -28,7 +18,7 @@ export const dashboardTourSteps: Tour[] = [
 				selector: '#studio-tour-formats',
 				icon: <Box className='size-4' />,
 				content:
-					'Cambia de formato desde estas pestañas. Carga tus imágenes PNG, tu modelo Live2D o tu archivo VRM directamente en el navegador.',
+					'Cambia de formato desde estas pestañas. Carga tus imágenes PNG, tu modelo Live2D o LivLiv, o tu archivo VRM directamente en el navegador.',
 			},
 			{
 				title: 'Herramientas del avatar',
@@ -38,7 +28,7 @@ export const dashboardTourSteps: Tour[] = [
 					'Activa y apaga las expresiones desde Avatar y asigna atajos a las que más uses. En VRM también encontrarás idle y nodos activables.',
 			},
 			{
-				title: 'Emociones que puede elegir la IA',
+				title: 'Reacciones de la IA',
 				selector: '#studio-tour-reactions',
 				icon: <Sparkles className='size-4' />,
 				content:
@@ -65,20 +55,6 @@ export const dashboardTourSteps: Tour[] = [
 				content:
 					'Este acceso fijo abre los servicios para iniciar o detener la interacción de Sandy con el chat. Las funciones secundarias están en Opciones avanzadas.',
 			},
-			{
-				title: 'Novedades y apoyo',
-				selector: '#studio-tour-community',
-				icon: <Coffee className='size-4' />,
-				content:
-					'Consulta las novedades y encuentra el enlace de apoyo voluntario en Ko-fi desde el estudio.',
-			},
-			{
-				title: 'El resto de tu configuración',
-				selector: '#studio-tour-navigation',
-				icon: <PanelLeft className='size-4' />,
-				content:
-					'Abre el menú lateral para ir a Conexiones, Recompensas, Moderación, Configuración y Cuenta. El estudio seguirá siendo tu punto de partida.',
-			},
 		].map((step) => ({
 			...step,
 			side: 'bottom' as const,
@@ -90,3 +66,14 @@ export const dashboardTourSteps: Tour[] = [
 		})),
 	},
 ];
+
+const avatarSteps = new Set([
+	'#studio-tour-header',
+	'#studio-tour-formats',
+	'#studio-tour-avatar',
+	'#studio-tour-scene',
+]);
+dashboardTourSteps.push({
+	tour: 'avatar-tour',
+	steps: dashboardTourSteps[0].steps.filter((step) => avatarSteps.has(step.selector ?? '')),
+});

@@ -18,7 +18,14 @@ import { useAppSettings } from '@/context/AppSettingsContext';
 import { type AiProvider, getStoredAiProvider, storeAiProvider } from '@/lib/ai-provider';
 import { toBannedContentPayload } from '@/lib/banned-content';
 import { DEFAULT_FEATURE_FLAGS } from '@/lib/feature-flags';
-import { resolveLocalAiSettings, storeLocalAiSettings } from '@/lib/local-ai-config';
+import {
+	type LocalAiMode,
+	getStoredLocalAiMode,
+	isBrowserWebGpuAvailable,
+	resolveLocalAiSettings,
+	storeLocalAiMode,
+	storeLocalAiSettings,
+} from '@/lib/local-ai-config';
 import { type SandyCoreConfig, normalizeSandyCoreConfig } from '@/lib/sandycore-config';
 import { getStoredSttProvider, storeSttProvider } from '@/lib/stt-provider';
 import { type TtsProvider, getStoredTtsProvider, storeTtsProvider } from '@/lib/tts-provider';
@@ -44,6 +51,7 @@ export function useSettingsPanel() {
 	const [isAzureLanguageOpen, setIsAzureLanguageOpen] = useState(false);
 	const [isOpenRouterSortOpen, setIsOpenRouterSortOpen] = useState(false);
 	const [browserSupportsNativeSpeech, setBrowserSupportsNativeSpeech] = useState(false);
+	const [localAiMode, setLocalAiMode] = useState<LocalAiMode>('api');
 	const [sandyConfig, setSandyConfig] = useState<SandyCoreConfig>({
 		feature_flags: { ...DEFAULT_FEATURE_FLAGS },
 		banned_content: {},
@@ -56,17 +64,26 @@ export function useSettingsPanel() {
 	}, []);
 
 	const geminiState = form.gemini_api_key ? 'Configurado' : 'Pendiente';
-	const localAiState = isValidLocalAiUrl(form.local_api_url) ? 'Configurado' : 'Pendiente';
+	const localAiState =
+		localAiMode === 'webgpu'
+			? isBrowserWebGpuAvailable()
+				? 'Configurado'
+				: 'No compatible'
+			: isValidLocalAiUrl(form.local_api_url)
+				? 'Configurado'
+				: 'Pendiente';
 	const openRouterState =
 		form.openrouter_api_key && form.openrouter_model ? 'Configurado' : 'Pendiente';
 	const speechState =
-		form.stt_provider === 'browser'
-			? browserSupportsNativeSpeech
-				? 'Configurado'
-				: 'No compatible'
-			: form.azure_speech_key && form.azure_region && form.language
-				? 'Configurado'
-				: 'Pendiente';
+		form.stt_provider === 'local'
+			? 'Configurado'
+			: form.stt_provider === 'browser'
+				? browserSupportsNativeSpeech
+					? 'Configurado'
+					: 'No compatible'
+				: form.azure_speech_key && form.azure_region && form.language
+					? 'Configurado'
+					: 'Pendiente';
 	const fishState =
 		form.tts_provider === 'edge_tts'
 			? 'Gratuito (Listo)'
@@ -87,6 +104,7 @@ export function useSettingsPanel() {
 		const storedStt = getStoredSttProvider();
 		const storedAi = getStoredAiProvider();
 		const storedLocal = resolveLocalAiSettings(settings);
+		setLocalAiMode(getStoredLocalAiMode());
 		const storedTts = getStoredTtsProvider();
 
 		setForm((current) => ({
@@ -188,14 +206,32 @@ export function useSettingsPanel() {
 		}
 	}, [isOpenRouterModalOpen]);
 
-	const updateField = useCallback((field: keyof SettingsFormState, value: string) => {
-		setForm((current) => ({
-			...current,
-			[field]: value,
-		}));
+	const updateField = useCallback(
+		(
+			field: keyof SettingsFormState,
+			value:
+				| string
+				| NonNullable<SettingsFormState['smart_chat']>
+				| NonNullable<SettingsFormState['long_memory']>,
+		) => {
+			setForm((current) => ({
+				...current,
+				[field]: value,
+			}));
+		},
+		[],
+	);
+
+	const updateConversationMemoryEnabled = useCallback((enabled: boolean) => {
+		setForm((current) => ({ ...current, conversation_memory_enabled: enabled }));
 	}, []);
 
-	const updateSttProvider = useCallback((value: 'azure' | 'browser') => {
+	const updateLocalAiMode = useCallback((value: LocalAiMode) => {
+		storeLocalAiMode(value);
+		setLocalAiMode(value);
+	}, []);
+
+	const updateSttProvider = useCallback((value: 'azure' | 'browser' | 'local') => {
 		storeSttProvider(value);
 		setForm((current) => ({
 			...current,
@@ -326,7 +362,10 @@ export function useSettingsPanel() {
 				...toBannedContentPayload(sandyConfig.banned_content),
 				chunk_size: form.chunk_size,
 				chat_trigger_mode: form.chat_trigger_mode,
+				smart_chat: form.smart_chat,
 				chat_command: form.chat_command.trim() || DEFAULT_CHAT_COMMAND,
+				long_memory: form.long_memory,
+				conversation_memory_enabled: form.conversation_memory_enabled,
 			};
 
 			// El backend no devuelve estos campos, así que se conservan en el navegador.
@@ -365,6 +404,8 @@ export function useSettingsPanel() {
 		sandyConfig,
 		geminiState,
 		localAiState,
+		localAiMode,
+		browserSupportsWebGpu: isBrowserWebGpuAvailable(),
 		openRouterState,
 		speechState,
 		fishState,
@@ -387,6 +428,8 @@ export function useSettingsPanel() {
 		setIsOpenRouterSortOpen,
 		handleSandyConfigChange,
 		updateField,
+		updateConversationMemoryEnabled,
+		updateLocalAiMode,
 		updateSttProvider,
 		updateTtsProvider,
 		updateChunkSize,

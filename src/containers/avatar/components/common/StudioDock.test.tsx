@@ -23,11 +23,13 @@ const openGroup = (name: string) =>
 	fireEvent.keyDown(screen.getByRole('button', { name }), { key: 'ArrowDown' });
 
 describe('StudioDock', () => {
-	it('shows eight top-level controls while keeping the emission actions reachable', () => {
+	it('shows ten top-level controls while keeping the emission actions reachable', () => {
 		render(<StudioDock {...props()} />);
-		expect(screen.getAllByRole('button')).toHaveLength(8);
+		expect(screen.getAllByRole('button')).toHaveLength(10);
 		for (const name of [
 			'Avatar',
+			'Chat unificado',
+			'Seguimiento facial local',
 			'Servicio de emisión',
 			'Hablar con la VTuber',
 			'Escenario',

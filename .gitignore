@@ -1,13 +1,10 @@
 # Logs
 logs
 *.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+.pnpm-store/
 dist
 dist-ssr
 *.local
@@ -33,3 +30,6 @@ tsconfig.tsbuildinfo
 .env*
 backlog.md
 plan.md
+docs/research/tracking-session-latest.json
+# Model/runtime assets are copied from node_modules before dev/build.
+/public/vad/

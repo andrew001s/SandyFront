@@ -2,13 +2,13 @@
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { ArrowRight, Box, X } from 'lucide-react';
+import { ArrowRight, Radio, X } from 'lucide-react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 
 export const SANDY_NEWS_STORAGE_KEY = 'sandy_news_last_seen_version';
-export const CURRENT_NEWS_VERSION = '0.2.8';
+export const CURRENT_NEWS_VERSION = '0.2.9';
 export const OPEN_NEWS_MODAL_EVENT = 'open-sandy-news-modal';
 
 export const openNewsModal = () => {
@@ -17,9 +17,14 @@ export const openNewsModal = () => {
 	}
 };
 
-export function NewsModal() {
+export function NewsModal({
+	skipAutomatic = false,
+	blocked = false,
+	onReadyChange,
+}: { skipAutomatic?: boolean; blocked?: boolean; onReadyChange?: (ready: boolean) => void }) {
 	const router = useRouter();
 	const [isOpen, setIsOpen] = useState(false);
+	const [skipOnMount] = useState(skipAutomatic);
 
 	const handleClose = useCallback(() => {
 		setIsOpen(false);
@@ -32,34 +37,36 @@ export function NewsModal() {
 		}
 	}, []);
 
-	const handleGoToAvatar = useCallback(() => {
+	const handleGoToConnections = useCallback(() => {
 		handleClose();
-		router.push('/avatar');
+		router.push('/conexiones');
 	}, [handleClose, router]);
 
 	useEffect(() => {
-		const handleOpenEvent = () => setIsOpen(true);
-		window.addEventListener(OPEN_NEWS_MODAL_EVENT, handleOpenEvent);
-
+		if (skipOnMount) {
+			onReadyChange?.(true);
+			return;
+		}
 		try {
-			const lastSeenVersion = window.localStorage.getItem(SANDY_NEWS_STORAGE_KEY);
-			if (lastSeenVersion !== CURRENT_NEWS_VERSION) {
-				const timer = window.setTimeout(() => {
-					setIsOpen(true);
-				}, 600);
-				return () => {
-					window.clearTimeout(timer);
-					window.removeEventListener(OPEN_NEWS_MODAL_EVENT, handleOpenEvent);
-				};
+			if (window.localStorage.getItem(SANDY_NEWS_STORAGE_KEY) !== CURRENT_NEWS_VERSION) {
+				setIsOpen(true);
+				return;
 			}
 		} catch {
-			// localStorage no disponible o bloqueado
+			/* El recorrido sigue disponible aunque no haya almacenamiento. */
 		}
+		onReadyChange?.(true);
+	}, [skipOnMount, onReadyChange]);
 
-		return () => {
-			window.removeEventListener(OPEN_NEWS_MODAL_EVENT, handleOpenEvent);
+	useEffect(() => {
+		if (blocked) return;
+		const open = () => {
+			onReadyChange?.(false);
+			setIsOpen(true);
 		};
-	}, []);
+		window.addEventListener(OPEN_NEWS_MODAL_EVENT, open);
+		return () => window.removeEventListener(OPEN_NEWS_MODAL_EVENT, open);
+	}, [blocked, onReadyChange]);
 
 	return (
 		<Dialog
@@ -69,7 +76,10 @@ export function NewsModal() {
 				else setIsOpen(true);
 			}}
 		>
-			<DialogContent className='max-h-[92dvh] w-[92vw] max-w-[430px] gap-0 overflow-y-auto border-0 bg-transparent p-0 shadow-2xl sm:max-w-[460px] [&>button]:hidden'>
+			<DialogContent
+				onCloseAutoFocus={() => onReadyChange?.(true)}
+				className='max-h-[92dvh] w-[92vw] max-w-[430px] gap-0 overflow-y-auto border-0 bg-transparent p-0 shadow-2xl sm:max-w-[460px] [&>button]:hidden'
+			>
 				<div className='relative flex flex-col overflow-hidden rounded-[32px] border border-indigo-400/20 bg-[#161233]'>
 					<button
 						type='button'
@@ -81,12 +91,12 @@ export function NewsModal() {
 					</button>
 					<div className='relative h-44 w-full overflow-hidden sm:h-56'>
 						<Image
-							src='/news/livliv-studio-banner.webp'
-							alt='Avatar 2D animado en un estudio de streaming con controles para moverlo y ajustar el zoom'
+							src='/landing/sandy-tiktok.webp'
+							alt='Sandy en TikTok LIVE'
 							fill
 							priority
 							sizes='(max-width: 640px) 92vw, 460px'
-							className='pointer-events-none select-none object-cover object-center'
+							className='pointer-events-none select-none object-contain object-center'
 						/>
 						<span className='absolute top-4 left-4 rounded-full border border-white/20 bg-[#0E1022] px-3 py-1.5 font-mono text-white text-xs'>
 							v{CURRENT_NEWS_VERSION}
@@ -95,42 +105,44 @@ export function NewsModal() {
 					<div className='-mt-5 relative mx-3 mb-3 rounded-[26px] bg-[#fbfbff] p-5 text-slate-800 sm:p-6'>
 						<div className='space-y-2 border-slate-200 border-b pb-4'>
 							<DialogTitle className='font-bold font-display text-slate-900 text-xl leading-tight sm:text-2xl'>
-								Más opciones para tu avatar 2D
+								TikTok LIVE llega a Sandy Studio
 							</DialogTitle>
 							<DialogDescription className='text-slate-600 text-sm'>
-								Carga modelos LivLiv y ajusta su posición desde el estudio.
+								Vincula tu canal público sin contraseña. En esta beta, tu avatar puede responder al
+								chat por voz y reaccionar a regalos, combos y nuevos seguidores.
 							</DialogDescription>
 						</div>
 						<ul className='my-4 space-y-4 text-slate-700 text-sm leading-relaxed'>
 							<li>
-								<p className='font-semibold text-slate-900'>Ahora también puedes usar LivLiv</p>
+								<p className='font-semibold text-slate-900'>Rostro, manos y voz en 3D</p>
 								<p>
-									Carga un archivo{' '}
-									<code className='rounded bg-slate-100 px-1 font-mono text-xs'>.livliv</code> para
-									usar el reproductor LivLiv. Los archivos{' '}
-									<code className='rounded bg-slate-100 px-1 font-mono text-xs'>.zip</code> siguen
-									cargándose con Live2D.
+									Tu avatar 3D sigue tus expresiones y los movimientos de tus brazos y manos con la
+									cámara. Al hablar, sincroniza los labios con la voz.
 								</p>
 							</li>
 							<li>
-								<p className='font-semibold text-slate-900'>Mueve y acerca tu modelo</p>
+								<p className='font-semibold text-slate-900'>Una IA que recuerda tus preferencias</p>
 								<p>
-									Arrástralo para cambiar su posición y usa la rueda del ratón para ajustar el zoom.
+									Activa la memoria para que tu avatar tenga en cuenta tus gustos y retome temas de
+									conversaciones anteriores.
 								</p>
 							</li>
 							<li>
-								<p className='font-semibold text-slate-900'>Sincronizado con OBS</p>
-								<p>El modelo, la posición y la escala se reflejan en el overlay 2D.</p>
+								<p className='font-semibold text-slate-900'>Respuestas de voz más rápidas</p>
+								<p>
+									Con IA local en WebGPU, tu avatar puede empezar a hablar antes de que la IA
+									termine de generar la respuesta.
+								</p>
 							</li>
 						</ul>
 						<div className='flex flex-wrap gap-2'>
 							<Button
 								type='button'
-								onClick={handleGoToAvatar}
+								onClick={handleGoToConnections}
 								className='min-h-11 flex-1 gap-2 rounded-xl bg-violet-600 text-white hover:bg-violet-700 focus-visible:ring-violet-600 focus-visible:ring-offset-2 focus-visible:ring-offset-white'
 							>
-								<Box aria-hidden className='size-4' />
-								<span>Abrir estudio</span>
+								<Radio aria-hidden className='size-4' />
+								<span>Conectar TikTok</span>
 								<ArrowRight aria-hidden className='size-4' />
 							</Button>
 						</div>

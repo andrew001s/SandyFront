@@ -102,6 +102,8 @@ export const VOICE_ERROR_MESSAGES: Partial<Record<AiErrorCode, string>> = {
 	'error.not-found': 'La voz configurada ya no existe en Fish Audio. Elige otra en Ajustes.',
 	'error.missing-config':
 		'Falta tu API key de Fish Audio o el Voice ID. Configúralos en Ajustes → Voz, o apaga «Respuestas por voz» si solo quieres texto.',
+	'error.empty-response':
+		'Fish Audio respondió sin entregar audio. Revisa el modelo de voz e inténtalo de nuevo.',
 	'error.unknown': 'No se pudo generar la voz con Fish Audio.',
 };
 

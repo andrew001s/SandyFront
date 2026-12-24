@@ -10,7 +10,7 @@ export const metadata: Metadata = noIndexMetadata;
 export default function Page() {
 	return (
 		<DashboardShell>
-			<RequireOnboarding />
+			<RequireOnboarding studio />
 			<ExpressionHotkeysProvider>
 				<AvatarContainer />
 			</ExpressionHotkeysProvider>

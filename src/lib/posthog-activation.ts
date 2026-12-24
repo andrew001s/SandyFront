@@ -1,6 +1,31 @@
 import posthog from 'posthog-js';
 
 export type AiResponseMode = 'text' | 'voice';
+export type AiVoicePhase =
+	| 'whisper_prepare'
+	| 'stt_transcription'
+	| 'context_fetch'
+	| 'llm_first_token'
+	| 'tts_first_audio'
+	| 'tts_generation';
+
+/** Tiempos por fase de voz; nunca incluir transcripciones, prompts o audio. */
+export function trackAiVoicePhase(
+	phase: AiVoicePhase,
+	durationMs: number,
+	provider?: string,
+): void {
+	if (!Number.isFinite(durationMs) || durationMs < 0) return;
+	try {
+		posthog.capture('ai_voice_phase', {
+			phase,
+			duration_ms: Math.round(durationMs),
+			...(provider ? { provider } : {}),
+		});
+	} catch {
+		// Analytics must never block a voice interaction.
+	}
+}
 export type AiResponseTiming = {
 	llmLatencyMs?: number;
 	ttsGenerationMs?: number;

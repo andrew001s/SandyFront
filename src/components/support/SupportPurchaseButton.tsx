@@ -11,6 +11,7 @@ import { ArrowLeft, CheckCircle2, Coffee, ExternalLink } from 'lucide-react';
 import Image from 'next/image';
 import posthog from 'posthog-js';
 import { useEffect, useRef, useState } from 'react';
+import { MemoryPlans } from './MemoryPlans';
 
 const triggerClass =
 	'inline-flex h-8 items-center gap-1.5 rounded-lg bg-secondary px-2.5 font-semibold text-secondary-foreground text-xs transition-colors hover:bg-secondary/85 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 sm:h-9 sm:gap-2 sm:px-3';
@@ -144,7 +145,7 @@ function SupportDialog({
 							<div className='space-y-1.5'>
 								<DialogTitle className='font-display text-xl'>Apoya Sandy Studio</DialogTitle>
 								<DialogDescription className='text-sm leading-relaxed'>
-									Elige Sandy Plus para quitar el aviso de apoyo o aporta voluntariamente.
+									Con Sandy Plus puedes guardar más recuerdos y quitar la marca de agua.
 								</DialogDescription>
 							</div>
 
@@ -172,8 +173,8 @@ function SupportDialog({
 									<div className='space-y-1'>
 										<p className='font-semibold text-sm'>Un solo pago, en toda tu cuenta</p>
 										<p className='text-muted-foreground text-sm leading-relaxed'>
-											Retira el aviso de apoyo en PNG, 2D, 3D y OBS. Las funciones de Sandy siguen
-											siendo gratuitas.
+											Amplía la memoria de todos tus personajes y retira el aviso de apoyo en PNG,
+											2D, 3D y OBS.
 										</p>
 									</div>
 
@@ -195,6 +196,9 @@ function SupportDialog({
 								</div>
 							)}
 
+							{purchase.status?.memory_plans && (
+								<MemoryPlans plans={purchase.status.memory_plans} />
+							)}
 							<div className='grid gap-2.5'>
 								{!isActive && (
 									<Button

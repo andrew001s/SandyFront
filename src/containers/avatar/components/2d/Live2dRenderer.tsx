@@ -140,6 +140,36 @@ export function applyLive2dFocusPoint(
 	}
 }
 
+/** Applies local face-tracker values to the common Cubism parameters when supported. */
+export function applyLive2dFaceTracking(
+	coreModel: { setParameterValueById?: (id: string, value: number) => void } | null | undefined,
+	frame: import('@/lib/avatar2d/types').Avatar2dFaceTracking,
+): void {
+	if (!coreModel?.setParameterValueById) return;
+	const values: Record<string, number> = {
+		ParamAngleX: frame.headRotation ? (frame.headRotation.yaw * 180) / Math.PI : frame.angleX * 30,
+		ParamAngleY: frame.headRotation
+			? (-frame.headRotation.pitch * 180) / Math.PI
+			: frame.angleY * 30,
+		ParamAngleZ: frame.headRotation ? (frame.headRotation.roll * 180) / Math.PI : frame.angleZ * 30,
+		ParamEyeLOpen: frame.eyeLOpen,
+		ParamEyeROpen: frame.eyeROpen,
+		ParamEyeBallX: frame.eyeBallX,
+		ParamEyeBallY: frame.eyeBallY,
+		ParamBrowLY: frame.browLY,
+		ParamBrowRY: frame.browRY,
+		ParamMouthForm: frame.expressionRecognitionEnabled ? frame.smile * 2 - 1 : 0,
+		ParamMouthOpenY: frame.mouthOpen,
+	};
+	for (const [id, value] of Object.entries(values)) {
+		try {
+			coreModel.setParameterValueById(id, value);
+		} catch {
+			// Los modelos no están obligados a incluir todos los parámetros estándar.
+		}
+	}
+}
+
 /**
  * Aplica una expresión gestual al modelo Live2D en WebGL.
  * Si se pasa un identificador de expresión, la activa.
@@ -405,6 +435,13 @@ export function Live2dRenderer({ config, onTransformChange, interactive = true }
 	useEffect(() => {
 		const unsub = avatar2dManager.subscribeMouthParams((mouthOpenY, mouthForm) => {
 			mouthParamsRef.current = { mouthOpenY, mouthForm };
+		});
+		return () => unsub();
+	}, []);
+	const faceTrackingRef = useRef<import('@/lib/avatar2d/types').Avatar2dFaceTracking | null>(null);
+	useEffect(() => {
+		const unsub = avatar2dManager.subscribeFaceTracking((frame) => {
+			faceTrackingRef.current = frame;
 		});
 		return () => unsub();
 	}, []);
@@ -957,12 +994,16 @@ export function Live2dRenderer({ config, onTransformChange, interactive = true }
 			}
 
 			// 2. Seguimiento suave de cursor con amortiguación continua (easing hacia target)
-			const target =
-				config.eyeTracking && !isDraggingRef.current ? targetFocusRef.current : { x: 0, y: 0 };
-			const nextFocus = stepLive2dFocusDecay(currentFocusRef.current, target, 0.12);
-			currentFocusRef.current = nextFocus;
-
-			applyLive2dFocusPoint(model, nextFocus);
+			const faceFrame = faceTrackingRef.current;
+			if (faceFrame) {
+				applyLive2dFaceTracking(model.internalModel?.coreModel, faceFrame);
+			} else {
+				const target =
+					config.eyeTracking && !isDraggingRef.current ? targetFocusRef.current : { x: 0, y: 0 };
+				const nextFocus = stepLive2dFocusDecay(currentFocusRef.current, target, 0.12);
+				currentFocusRef.current = nextFocus;
+				applyLive2dFocusPoint(model, nextFocus);
+			}
 			frameId = requestAnimationFrame(animateFrame);
 		};
 

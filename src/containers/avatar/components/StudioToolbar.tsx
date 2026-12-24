@@ -12,7 +12,10 @@ export function StudioToolbar({
 	onSelect,
 }: { software: AvatarSoftware; connected: boolean; onSelect: (software: AvatarSoftware) => void }) {
 	return (
-		<header className='flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-border border-b px-2 py-1.5 sm:gap-x-3 sm:px-3'>
+		<header
+			data-entrance='fade'
+			className='flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-border border-b px-2 py-1.5 sm:gap-x-3 sm:px-3'
+		>
 			<div className='flex flex-1 items-center gap-2 lg:flex-none'>
 				<SidebarTrigger id='studio-tour-navigation' className='size-8 sm:size-9' />
 				<AvatarHeader />

@@ -1,46 +1,83 @@
 'use client';
-
-import { Button } from '@/components/ui/button';
 import { useOnboarding } from '@onboardjs/react';
-import { ChevronRight } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import Image from 'next/image';
-import type { StepProps } from './onboarding.types';
+import { useState } from 'react';
+import { StepTitle } from './StepTitle';
+import type { SandyOnboardingContext } from './onboarding.types';
+import { useOnboardingDraft } from './useOnboardingDraft';
+import { useStepTransition } from './useStepMotion';
 
-export function WelcomeStep({ payload }: StepProps) {
-	const { next } = useOnboarding();
+const paths = [
+	[
+		'avatar',
+		'Solo avatar',
+		'Controla tu avatar con la cámara, el micrófono o atajos.',
+		'Preparar mi avatar',
+	],
+	[
+		'ai',
+		'Avatar con IA',
+		'Dale personalidad y voz para conversar con tu chat.',
+		'Configurar con IA',
+	],
+] as const;
+
+export function WelcomeStep() {
+	const transition = useStepTransition();
+	const { goToStep } = useOnboarding<SandyOnboardingContext>();
+	const { update } = useOnboardingDraft();
+	const [busy, setBusy] = useState(false);
+	const [failed, setFailed] = useState(false);
+	async function choose(path: 'avatar' | 'ai') {
+		setBusy(true);
+		try {
+			await update({ path });
+			await transition('forward', () => goToStep('vtube-studio'));
+		} catch {
+			setBusy(false);
+			setFailed(true);
+		}
+	}
 	return (
-		<div className='flex min-h-[min(58dvh,34rem)] flex-col items-center justify-center py-6 text-center sm:py-10'>
-			<div className='flex size-20 items-center justify-center rounded-2xl border border-border bg-background sm:size-24'>
-				<Image
-					src='/icons/icon.png'
-					alt=''
-					width={56}
-					height={56}
-					priority
-					className='size-14 object-contain'
-				/>
+		<div className='text-center'>
+			<StepTitle title='¡Hola! Bienvenido a Sandy Studio.' welcome />
+			<p data-motion-description className='mt-3 text-lg text-muted-foreground sm:text-2xl'>
+				¿Cómo quieres empezar?
+			</p>
+			<div className='mt-7 grid gap-5 sm:grid-cols-2'>
+				{paths.map(([path, title, copy, action]) => (
+					<button
+						data-motion-card
+						key={path}
+						type='button'
+						disabled={busy}
+						onClick={() => void choose(path)}
+						className='grid grid-cols-[30%_1fr] items-center gap-3 overflow-hidden rounded-2xl border border-border bg-card pb-4 text-left transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-ring sm:flex sm:flex-col sm:pt-4 sm:pb-6 sm:text-center'
+					>
+						<Image
+							data-motion-art
+							width={768}
+							height={512}
+							priority
+							src={`/onboarding/${path}.png`}
+							alt=''
+							className='h-32 w-full object-cover sm:h-[clamp(11rem,30vh,19rem)] sm:object-contain sm:object-bottom'
+						/>
+						<span data-motion-copy className='space-y-2 pr-3 sm:px-5'>
+							<strong className='block font-display text-xl sm:text-2xl'>{title}</strong>
+							<span className='block text-muted-foreground text-sm sm:text-base'>{copy}</span>
+						</span>
+						<span
+							className={`col-span-2 mx-4 mt-auto flex min-h-12 items-center justify-center gap-2 rounded-xl border border-primary font-semibold sm:mx-6 sm:self-stretch ${path === 'ai' ? 'bg-primary text-primary-foreground' : 'text-primary'}`}
+						>
+							{action}
+							<ArrowRight aria-hidden className='size-4' />
+						</span>
+					</button>
+				))}
 			</div>
-			<h1
-				data-onboarding-title
-				tabIndex={-1}
-				className='mt-8 max-w-xl text-balance font-bold font-display text-3xl tracking-tight outline-none sm:text-5xl'
-			>
-				{payload.title}
-			</h1>
-			<p className='mt-5 max-w-xl text-balance text-base text-muted-foreground leading-relaxed sm:text-lg'>
-				{payload.description}
-			</p>
-			<Button
-				type='button'
-				className='mt-8 min-h-12 w-full max-w-sm rounded-xl text-base'
-				onClick={() => void next()}
-			>
-				Configurar mi VTuber
-				<ChevronRight aria-hidden='true' className='size-4' />
-			</Button>
-			<p className='mt-4 max-w-md text-muted-foreground text-sm leading-relaxed'>
-				Avanza a tu ritmo. Puedes decidir después o guardar y salir en cualquier paso.
-			</p>
+			{failed && <p role='alert'>No se pudo abrir la configuración. Vuelve a elegir una opción.</p>}
 		</div>
 	);
 }

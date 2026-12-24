@@ -14,6 +14,7 @@ const isMaintenanceExempt = createRouteMatcher([
 	'/sign-up(.*)',
 	'/__clerk(.*)',
 	'/api/avatar(.*)',
+	'/api/mediapipe(.*)',
 ]);
 
 export default clerkMiddleware(

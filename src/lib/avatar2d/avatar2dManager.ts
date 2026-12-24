@@ -4,6 +4,7 @@ import { AudioQueueManager } from '@/lib/audioQueueSingleton';
 import { normalizeExpressionIntensity } from '@/lib/avatar/expressionIntensities';
 import { DEFAULT_SANDY_EMOTIONS, DEFAULT_SANDY_SPRITES } from '@/lib/avatar2d/defaultSprites';
 import type {
+	Avatar2dFaceTracking,
 	Avatar2dMode,
 	Avatar2dState,
 	Avatar2dSyncMessage,
@@ -58,10 +59,12 @@ export class Avatar2dManager {
 	private state: Avatar2dState = DEFAULT_AVATAR2D_STATE;
 	private isSpeaking = false;
 	private mouthParams = { mouthOpenY: 0, mouthForm: 0 };
+	private faceTracking: Avatar2dFaceTracking | null = null;
 	private broadcastChannel: BroadcastChannel | null = null;
 	private listeners = new Set<(state: Avatar2dState) => void>();
 	private speakingListeners = new Set<(isSpeaking: boolean) => void>();
 	private mouthListeners = new Set<(mouthOpenY: number, mouthForm: number) => void>();
+	private faceTrackingListeners = new Set<(frame: Avatar2dFaceTracking | null) => void>();
 	private assetTransfers = new Map<string, { chunks: string[]; meta: Record<string, unknown> }>();
 
 	private constructor() {
@@ -140,6 +143,18 @@ export class Avatar2dManager {
 		this.mouthListeners.add(listener);
 		listener(this.mouthParams.mouthOpenY, this.mouthParams.mouthForm);
 		return () => this.mouthListeners.delete(listener);
+	}
+
+	public subscribeFaceTracking(listener: (frame: Avatar2dFaceTracking | null) => void): () => void {
+		this.faceTrackingListeners.add(listener);
+		listener(this.faceTracking);
+		return () => this.faceTrackingListeners.delete(listener);
+	}
+
+	public setFaceTracking(frame: Avatar2dFaceTracking | null, broadcast = true): void {
+		this.faceTracking = frame;
+		for (const listener of this.faceTrackingListeners) listener(frame);
+		if (broadcast) this.broadcastChannel?.postMessage({ type: 'faceTracking', frame });
 	}
 
 	private notify(): void {
@@ -818,6 +833,10 @@ export class Avatar2dManager {
 			case 'mouth':
 				this.mouthParams = { mouthOpenY: msg.mouthOpenY, mouthForm: msg.mouthForm };
 				this.notifyMouth();
+				break;
+			case 'faceTracking':
+				this.faceTracking = msg.frame;
+				for (const listener of this.faceTrackingListeners) listener(msg.frame);
 				break;
 			case 'eyeTracking':
 				this.state = {

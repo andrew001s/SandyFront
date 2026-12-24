@@ -1,6 +1,7 @@
 import { CardConnectionBot } from '@/components/CardConnections/CardConnectionBot';
 import { CardConnectionKick } from '@/components/CardConnections/CardConnectionKick';
 import { CardConnectionProfile } from '@/components/CardConnections/CardConnectionProfile';
+import { CardConnectionTikTok } from '@/components/CardConnections/CardConnectionTikTok';
 import { CardConnectionYoutube } from '@/components/CardConnections/CardConnectionYoutube';
 import { PageHeader } from '@/components/ui/page-header';
 import { DashboardShell } from '@/containers/dashboard/DashboardShell';
@@ -11,7 +12,7 @@ import { YoutubeAuthProvider } from '@/context/YoutubeAuthContext';
 import { noIndexMetadata } from '@/lib/seo';
 import type { Metadata } from 'next';
 import { Children, type ReactNode } from 'react';
-import { SiKick, SiTwitch, SiYoutube } from 'react-icons/si';
+import { SiKick, SiTiktok, SiTwitch, SiYoutube } from 'react-icons/si';
 
 export const metadata: Metadata = noIndexMetadata;
 
@@ -53,10 +54,10 @@ export default function ConexionesPage() {
 				<PageHeader
 					tag='Plataformas de Emisión · Canales en Vivo'
 					title='Conexiones de Streaming'
-					description='Vincula tus cuentas de Twitch, Kick y YouTube con OAuth para que Sandy Studio escuche los mensajes y reaccione en tu transmisión.'
+					description='Conecta Twitch, Kick o YouTube con OAuth. Para TikTok LIVE solo necesitas el nombre del canal público.'
 				/>
 
-				<div className='space-y-4'>
+				<div data-entrance='sequence' className='space-y-4'>
 					<SocialSection
 						icon={<SiTwitch className='size-4 text-[#9146FF]' />}
 						title='Twitch'
@@ -99,6 +100,13 @@ export default function ConexionesPage() {
 									<CardConnectionYoutube />
 								</YoutubeAuthProvider>
 							</div>
+						</SocialSection>
+						<SocialSection
+							icon={<SiTiktok className='size-4' />}
+							title='TikTok LIVE · Beta'
+							description='Vincula un canal público sin contraseña. Esto no verifica que seas su propietario.'
+						>
+							<CardConnectionTikTok />
 						</SocialSection>
 					</div>
 				</div>

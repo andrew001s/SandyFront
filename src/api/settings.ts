@@ -1,6 +1,9 @@
 import { backendClient } from '@/api/backendClient';
 import type { AiProvider } from '@/lib/ai-provider';
+import type { SavedVrmIdlePreset } from '@/lib/avatar/vrmIdle';
+import type { SavedVrmScene } from '@/lib/avatar/vrmScenes';
 import type { VrmTriggerRule } from '@/lib/avatar/vrmTriggerGraph';
+import type { SavedCharacterProfile } from '@/lib/character-profiles';
 import type { FeatureFlags } from '@/lib/feature-flags';
 import type { PersonaProfile } from '@/lib/persona-profile';
 
@@ -10,7 +13,22 @@ import type { PersonaProfile } from '@/lib/persona-profile';
  */
 export const TTS_PROVIDER = 'fish_audio';
 
+export type MemoryOptions = {
+	enabled: boolean;
+	creator?: boolean;
+	viewer?: boolean;
+	pending?: boolean;
+	event?: boolean;
+};
+export type SocialRule = { enabled: boolean; cooldown: number; prompt: string };
+export type SocialSettings = {
+	follow: SocialRule;
+	share: SocialRule;
+	like: SocialRule & { milestone: number };
+};
 export type SettingsPayload = {
+	tiktok_social?: SocialSettings;
+	long_memory?: MemoryOptions;
 	twitch_channel?: string;
 	twitch_client_id?: string;
 	twitch_client_secret?: string;
@@ -30,14 +48,26 @@ export type SettingsPayload = {
 	fish_audio_key?: string;
 	voice_id?: string;
 	persona_profile?: PersonaProfile;
+	character_profiles?: SavedCharacterProfile[];
+	vrm_idle_presets?: SavedVrmIdlePreset[];
+	vrm_scenes?: SavedVrmScene[];
 	feature_flags?: FeatureFlags;
 	custom_banned_words?: string[];
 	custom_banned_symbols?: string[];
 	custom_banned_links?: string[];
 	chunk_size?: number;
-	chat_trigger_mode?: 'batch' | 'command';
+	chat_trigger_mode?: 'batch' | 'command' | 'smart';
+	smart_chat?: {
+		autonomy?: boolean;
+		options?: Partial<import('@/lib/autonomyOptions').Preferences>;
+		frequency?: number;
+		cooldown?: number;
+		deduplicate?: boolean;
+		mentions?: boolean;
+	};
 	chat_command?: string;
 	onboarding_completed?: boolean;
+	conversation_memory_enabled?: boolean;
 	vrm_trigger_rules?: VrmTriggerRule[];
 	expression_hotkeys?: Record<string, string>;
 	expression_intensities?: Record<string, number>;

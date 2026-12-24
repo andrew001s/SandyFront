@@ -4,6 +4,7 @@ import { getVoiceLocal } from '@/api/fetchLocalTts';
 import { AudioQueueManager } from '@/lib/audioQueueSingleton';
 import { createSentenceChunker } from '@/lib/sentenceChunker';
 import { speechDeduplicator } from '@/lib/speechDeduplicator';
+import { cleanSpeechText } from '@/lib/speechText';
 import {
 	type EdgeTtsConfig,
 	type LocalTtsConfig,
@@ -14,6 +15,9 @@ import {
 } from '@/lib/tts-provider';
 
 export type SpeechPipelineOptions = {
+	priority?: number;
+	tiktokReaction?: 'social' | 'support';
+	fastVoiceStart?: boolean;
 	provider?: TtsProvider;
 	fish?: FishAudioConfig;
 	edge?: EdgeTtsConfig;
@@ -25,6 +29,10 @@ export type SpeechPipelineOptions = {
 	onTextComplete?: (text: string, durationMs: number) => void;
 	/** Informa el tiempo acumulado de cada solicitud de síntesis, incluso si falla. */
 	onSynthesisDuration?: (durationMs: number) => void;
+	/** Tiempo de reloj desde la primera síntesis hasta que terminan todos los segmentos. */
+	onSynthesisComplete?: (durationMs: number) => void;
+	/** Se llama al iniciar la primera reproducción de audio de esta respuesta. */
+	onFirstAudioStarted?: () => void;
 	signal?: AbortSignal;
 	/** Peticiones de TTS simultáneas. Más alto no acelera y arriesga rate limit. */
 	concurrency?: number;
@@ -58,11 +66,7 @@ const createLimiter = (limit: number) => {
  * para que los motores TTS lean el texto con naturalidad y sin deletrear símbolos.
  */
 export function cleanSegmentForSpeech(text: string): string {
-	return text
-		.replace(
-			/\[\[\s*REACTION\s*:\s*(?:yes|no|none|happy|sad|angry|surprised|excited|sleepy|thinking|confused|shy)\s*\]\]/gi,
-			'',
-		)
+	return cleanSpeechText(text)
 		.replace(/\*\*([^*]+)\*\*/g, '$1')
 		.replace(/\*([^*]+)\*/g, '$1')
 		.replace(/__([^_]+)__/g, '$1')
@@ -104,6 +108,8 @@ export async function speakTextStream(
 		onSegmentError,
 		onTextComplete,
 		onSynthesisDuration,
+		onSynthesisComplete,
+		onFirstAudioStarted,
 		signal,
 		concurrency = 2,
 	} = options;
@@ -111,13 +117,29 @@ export async function speakTextStream(
 	const effectiveProvider: TtsProvider = provider ?? getStoredTtsProvider();
 	const edgeConfig = edge ?? getStoredEdgeTtsConfig();
 	const localConfig = local ?? getStoredLocalTtsConfig();
-	const chunker = createSentenceChunker();
+	const chunker = createSentenceChunker(
+		options.fastVoiceStart ? { firstMinLength: 5, firstSoftLength: 12, firstMaxLength: 44 } : {},
+	);
 	const queue = AudioQueueManager.getInstance();
-	queue.beginSpeechSession();
+	const sessionSignal = queue.beginSpeechSession();
+	// Todos los fragmentos de una reacción comparten el mismo cupo.
+	const reaction = options.tiktokReaction
+		? { kind: options.tiktokReaction, createdAt: performance.now() }
+		: undefined;
+	const sessionController = new AbortController();
+	const abortSession = () => sessionController.abort();
+	if (signal?.aborted || sessionSignal.aborted) abortSession();
+	else {
+		signal?.addEventListener('abort', abortSession, { once: true });
+		sessionSignal.addEventListener('abort', abortSession, { once: true });
+	}
+	const pipelineSignal = sessionController.signal;
 	const limit = createLimiter(concurrency);
 
 	let fullText = '';
 	let chain: Promise<void> = Promise.resolve();
+	let firstAudioReported = false;
+	let firstSynthesisStartedAt: number | undefined;
 
 	const synthesizeAudio = async (text: string): Promise<Blob | null> => {
 		const cleaned = cleanSegmentForSpeech(text);
@@ -126,19 +148,20 @@ export async function speakTextStream(
 		}
 
 		const startedAt = performance.now();
+		firstSynthesisStartedAt ??= startedAt;
 		try {
 			switch (effectiveProvider) {
 				case 'edge_tts':
-					return await getVoiceEdge(cleaned, edgeConfig, { signal });
+					return await getVoiceEdge(cleaned, edgeConfig, { signal: pipelineSignal });
 				case 'local_tts':
-					return await getVoiceLocal(cleaned, localConfig, { signal });
+					return await getVoiceLocal(cleaned, localConfig, { signal: pipelineSignal });
 				case 'fish_audio':
 					if (!fish?.apiKey || !fish?.voiceId) {
 						throw new Error('Faltan las credenciales de Fish Audio');
 					}
-					return await getVoiceSandy(cleaned, fish, { latency: 'low', signal });
+					return await getVoiceSandy(cleaned, fish, { latency: 'low', signal: pipelineSignal });
 				default:
-					return await getVoiceEdge(cleaned, edgeConfig, { signal });
+					return await getVoiceEdge(cleaned, edgeConfig, { signal: pipelineSignal });
 			}
 		} finally {
 			try {
@@ -157,15 +180,26 @@ export async function speakTextStream(
 		onSegment?.(segment);
 
 		const synthesis = limit(() => synthesizeAudio(segment)).catch((error) => {
-			onSegmentError?.(segment, error);
+			if (!pipelineSignal.aborted) onSegmentError?.(segment, error);
 			return null;
 		});
 
 		chain = chain.then(async () => {
-			if (signal?.aborted) return;
+			if (pipelineSignal.aborted) return;
 			const blob = await synthesis;
-			if (blob && blob.size > 0 && !signal?.aborted) {
-				await queue.addToQueue(blob);
+			if (blob && blob.size > 0 && !pipelineSignal.aborted) {
+				await queue.addToQueue(
+					blob,
+					cleanSegmentForSpeech(segment),
+					sessionSignal,
+					() => {
+						if (firstAudioReported) return;
+						firstAudioReported = true;
+						onFirstAudioStarted?.();
+					},
+					options.priority,
+					reaction,
+				);
 			}
 		});
 	};
@@ -173,7 +207,7 @@ export async function speakTextStream(
 	const llmStartedAt = performance.now();
 	try {
 		for await (const delta of stream) {
-			if (signal?.aborted) break;
+			if (pipelineSignal.aborted) break;
 			fullText += delta;
 			for (const segment of chunker.push(delta)) {
 				enqueueSegment(segment);
@@ -181,18 +215,24 @@ export async function speakTextStream(
 		}
 
 		const tail = chunker.flush();
-		if (tail && !signal?.aborted) {
+		if (tail && !pipelineSignal.aborted) {
 			enqueueSegment(tail);
 		}
-		onTextComplete?.(fullText, performance.now() - llmStartedAt);
+		const cleanFullText = cleanSpeechText(fullText);
+		onTextComplete?.(cleanFullText, performance.now() - llmStartedAt);
 
 		await chain;
-		if (fullText) {
-			speechDeduplicator.record(fullText);
+		if (firstSynthesisStartedAt !== undefined) {
+			onSynthesisComplete?.(performance.now() - firstSynthesisStartedAt);
 		}
-		return fullText;
+		if (fullText) {
+			speechDeduplicator.record(cleanFullText);
+		}
+		return cleanFullText;
 	} finally {
-		queue.endSpeechSession();
+		signal?.removeEventListener('abort', abortSession);
+		sessionSignal.removeEventListener('abort', abortSession);
+		queue.endSpeechSession(sessionSignal);
 	}
 }
 

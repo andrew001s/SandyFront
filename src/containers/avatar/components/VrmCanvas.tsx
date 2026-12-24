@@ -5,10 +5,15 @@ import { MicrophoneTile } from '@/components/ServiceControl/MicrophoneTile';
 import { ServiceStartCard } from '@/components/ServiceControl/ServiceStartCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { LocalAvatarTrackingPanel } from '@/containers/avatar/components/2d/LocalAvatarTrackingPanel';
 import {
 	type AutomaticReactionSelection,
 	AutomaticReactionsCard,
 } from '@/containers/avatar/components/AutomaticReactionsCard';
+import {
+	CaptionsOverlayButton,
+	SpeechCaptionsLayer,
+} from '@/containers/avatar/components/common/CaptionsOverlayButton';
 import {
 	type StudioActiveTool,
 	StudioDock,
@@ -31,6 +36,7 @@ import {
 	storeBackgroundState,
 } from '@/lib/avatar/vrmBackground';
 import { vrmManager } from '@/lib/avatar/vrmManager';
+import type { VrmSceneCameraState } from '@/lib/avatar/vrmScenes';
 import {
 	type VrmTriggerRule,
 	claimLegacyVrmTriggerRules,
@@ -72,6 +78,7 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 	const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 	const [isHudVisible, setIsHudVisible] = useState<boolean>(true);
 	const [isPlayingAudio, setIsPlayingAudio] = useState<boolean>(false);
+	const [isSpeechActive, setIsSpeechActive] = useState(false);
 	const { getToken, isLoaded: isAuthLoaded, isSignedIn, userId } = useAuth();
 	const [triggerRules, setTriggerRules] = useState<VrmTriggerRule[]>([]);
 	const [legacyRulesAvailable, setLegacyRulesAvailable] = useState(false);
@@ -217,7 +224,11 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 		const unsubscribe = manager.subscribe((playing) => {
 			setIsPlayingAudio(playing);
 		});
-		return () => unsubscribe();
+		const unsubscribeSpeech = manager.subscribeSpeechState(setIsSpeechActive);
+		return () => {
+			unsubscribe();
+			unsubscribeSpeech();
+		};
 	}, []);
 	// Montar y gestionar el renderizador WebGL
 	useEffect(() => {
@@ -347,6 +358,11 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 		setCameraPreset(preset);
 		vrmManager.setCameraPreset(preset);
 	};
+	const handleSceneCameraApply = (camera: VrmSceneCameraState) => {
+		setCameraPreset(camera.preset);
+		if (camera.transform) vrmManager.setCameraTransform(camera.transform);
+		else vrmManager.setCameraPreset(camera.preset);
+	};
 	const copyOverlayUrl = async () => {
 		if (typeof window === 'undefined') return;
 		try {
@@ -435,16 +451,29 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 						</span>
 						{isPlayingAudio && <span className='text-secondary text-xs'>Voz activa</span>}
 					</div>
-					<Button
-						variant='ghost'
-						size='sm'
-						onClick={copyOverlayUrl}
-						className='pointer-events-auto h-8 shrink-0 gap-1.5 bg-background/85 px-2 text-xs'
-						aria-label='Copiar enlace del overlay para OBS'
-					>
-						{copied ? <Check className='size-3.5' /> : <Copy className='size-3.5' />}
-						<span>Overlay OBS</span>
-					</Button>
+					<div className='pointer-events-auto flex shrink-0 items-center gap-1'>
+						<Button
+							variant='ghost'
+							size='sm'
+							disabled={isLoading}
+							onClick={() => fileInputRef.current?.click()}
+							className='h-8 shrink-0 gap-1.5 bg-background/85 px-2 text-xs'
+						>
+							<Upload className={`size-3.5 ${isLoading ? 'animate-pulse' : ''}`} />
+							<span>{isLoading ? 'Cargando…' : 'Cargar modelo'}</span>
+						</Button>
+						<Button
+							variant='ghost'
+							size='sm'
+							onClick={copyOverlayUrl}
+							className='h-8 shrink-0 gap-1.5 bg-background/85 px-2 text-xs'
+							aria-label='Copiar enlace del overlay para OBS'
+						>
+							{copied ? <Check className='size-3.5' /> : <Copy className='size-3.5' />}
+							<span>Overlay OBS</span>
+						</Button>
+						<CaptionsOverlayButton />
+					</div>
 				</div>
 			)}
 			{/* Escenario 3D Interactivo con Dock y Paneles Flotantes (VTube Studio / VNyan Style) */}
@@ -466,13 +495,21 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 						ref={canvasRef}
 						className='relative z-10 block h-full w-full cursor-grab active:cursor-grabbing'
 					/>
+					<SpeechCaptionsLayer editable />
 					{/* Dock Lateral Vertical (Estilo VTube Studio / VNyan) */}
 					<SupportWatermark dockVisible={isHudVisible} />
+					<LocalAvatarTrackingPanel
+						open={activeTool === 'tracking' && isHudVisible}
+						target='vrm'
+						onClose={() => setActiveTool(null)}
+					/>
 					<StudioDock
 						mode='vrm'
 						activeTool={activeTool}
 						onToggleTool={(tool) => setActiveTool(tool)}
 						isPlayingAudio={isPlayingAudio}
+						isSpeechActive={isSpeechActive}
+						onStopSpeech={() => AudioQueueManager.getInstance().clearQueue()}
 						isFullscreen={isFullscreen}
 						onToggleFullscreen={handleToggleFullscreen}
 						isHudVisible={isHudVisible}
@@ -509,6 +546,8 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 										state={bgState}
 										onChange={handleBackgroundChange}
 										onClose={() => setActiveTool(null)}
+										getCameraState={() => vrmManager.getCameraState()}
+										onApplyCamera={handleSceneCameraApply}
 									/>
 								)}
 								{activeTool === 'camera' && (
@@ -607,6 +646,7 @@ export function VrmCanvas({ className = '', automaticReactions }: Props) {
 						onChange={(e) => {
 							const file = e.target.files?.[0];
 							if (file) void handleFileUpload(file);
+							e.currentTarget.value = '';
 						}}
 					/>
 				</div>

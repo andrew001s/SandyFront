@@ -21,7 +21,7 @@ export function ModerationPanel() {
 	} = useModerationPanel();
 
 	return (
-		<Card className='rounded-xl border-border/60 bg-card'>
+		<Card data-entrance='rise' className='rounded-xl border-border/60 bg-card'>
 			<CardHeader className='space-y-4 border-border/50 border-b px-5 py-5 sm:px-6'>
 				<div className='flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between'>
 					<div className='flex min-w-0 items-start gap-3.5'>

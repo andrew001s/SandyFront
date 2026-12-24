@@ -24,8 +24,8 @@ _¿Qué se busca lograr con este cambio?_
 _Instrucciones para que el revisor pueda probar los cambios fácilmente._
 
 > 1. Clonar el repositorio  
-> 2. Ejecutar `pnpm install`  
-> 3. Ejecutar `pnpm dev` y verificar navegación básica
+> 2. Ejecutar `bun install --frozen-lockfile`
+> 3. Ejecutar `bun run dev` y verificar navegación básica
 
 ---
 

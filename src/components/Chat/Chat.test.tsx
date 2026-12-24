@@ -152,3 +152,304 @@ describe('StreamChat AI errors', () => {
 		expect(JSON.stringify(mocks.capturePosthog.mock.calls)).not.toContain('respuesta privada');
 	});
 });
+import { Autonomy } from '@/lib/autonomy';
+import { watchActivity } from '@/lib/conversationActivity';
+it('suspende la autonomía mientras SandyCore está generando una respuesta', async () => {
+	vi.stubGlobal('EventSource', FakeEventSource);
+	const session = new Autonomy(async () => 'hola');
+	const busy = vi.spyOn(session, 'busy');
+	const off = watchActivity(session);
+	const { unmount } = render(<StreamChat />);
+	try {
+		await waitFor(() =>
+			expect(FakeEventSource.instance?.listeners.has('conversation_activity')).toBe(true),
+		);
+		FakeEventSource.instance.emit('conversation_activity', { active: true, id: 'turn' });
+		expect(busy).toHaveBeenCalledOnce();
+	} finally {
+		unmount();
+		off();
+		vi.unstubAllGlobals();
+	}
+});
+
+it('pronuncia una sola vez el regalo de TikTok sin dar voz a otras reacciones', async () => {
+	const { singleChunkStream } = await import('@/lib/speechPipeline');
+	vi.clearAllMocks();
+	vi.stubGlobal('EventSource', FakeEventSource);
+	const previous = FakeEventSource.instance;
+	const { unmount } = render(<StreamChat />);
+	try {
+		await waitFor(() => expect(FakeEventSource.instance).not.toBe(previous));
+		const emit = (id: string, source: string, enabled = true) =>
+			FakeEventSource.instance.emit('reaction', {
+				id,
+				type: 'reaction',
+				text: 'Gracias Paz',
+				priority: 8,
+				metadata: { source, voice_enabled: enabled },
+			});
+		emit('normal', 'eventsub');
+		emit('silent', 'tiktok_gift', false);
+		expect(singleChunkStream).not.toHaveBeenCalled();
+		emit('gift', 'tiktok_gift');
+		emit('gift', 'tiktok_gift');
+		expect(singleChunkStream).toHaveBeenCalledExactlyOnceWith('Gracias Paz');
+	} finally {
+		unmount();
+		vi.unstubAllGlobals();
+	}
+});
+
+it('24 envía seguidores, likes y compartidos a la voz seleccionada', async () => {
+	const { speakTextStream } = await import('@/lib/speechPipeline');
+	const context = await import('@/context/AppSettingsContext');
+	const settings = vi
+		.spyOn(context, 'useAppSettings')
+		.mockReturnValue({ settings: { voice_id: 'voz-elegida' } } as ReturnType<
+			typeof context.useAppSettings
+		>);
+	vi.clearAllMocks();
+	vi.stubGlobal('EventSource', FakeEventSource);
+	const previous = FakeEventSource.instance;
+	const { unmount } = render(<StreamChat />);
+	try {
+		await waitFor(() => expect(FakeEventSource.instance).not.toBe(previous));
+		for (const source of ['tiktok_follow', 'tiktok_like', 'tiktok_share']) {
+			FakeEventSource.instance.emit('reaction', {
+				id: source,
+				type: 'reaction',
+				text: source,
+				priority: 8,
+				metadata: { source, voice_enabled: true },
+			});
+		}
+		expect(speakTextStream).toHaveBeenCalledTimes(3);
+		for (const [, options] of vi.mocked(speakTextStream).mock.calls) {
+			expect(options?.fish?.voiceId).toBe('voz-elegida');
+		}
+	} finally {
+		unmount();
+		settings.mockRestore();
+		vi.unstubAllGlobals();
+	}
+});
+
+it('25 ordena regalos, seguidores, compartidos, chat y likes sin cortar la voz actual', async () => {
+	const { speakTextStream } = await import('@/lib/speechPipeline');
+	const { AudioQueueManager } = await import('@/lib/audioQueueSingleton');
+	const queue = AudioQueueManager.getInstance();
+	const player = new Audio();
+	player.play = vi.fn().mockResolvedValue(undefined);
+	const urls = vi.spyOn(URL, 'createObjectURL');
+	const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+	queue.setAudioElement(player);
+	vi.clearAllMocks();
+	vi.stubGlobal('EventSource', FakeEventSource);
+	const previous = FakeEventSource.instance;
+	const { unmount } = render(<StreamChat />);
+	try {
+		await waitFor(() => expect(FakeEventSource.instance).not.toBe(previous));
+		for (const source of [
+			'actual',
+			'tiktok_like',
+			'chat',
+			'tiktok_share',
+			'tiktok_follow',
+			'tiktok_gift',
+		]) {
+			const type = source.startsWith('tiktok') ? 'reaction' : 'speech';
+			FakeEventSource.instance.emit(type, {
+				id: source,
+				type,
+				text: source,
+				priority: 8,
+				metadata: { source, voice_enabled: true },
+			});
+			const priority = vi.mocked(speakTextStream).mock.lastCall?.[1]?.priority;
+			urls.mockReturnValueOnce(`blob:${source}`);
+			await queue.addToQueue(new Blob(), source, undefined, undefined, priority);
+		}
+		for (const id of [
+			'actual',
+			'tiktok_gift',
+			'tiktok_follow',
+			'tiktok_share',
+			'chat',
+			'tiktok_like',
+		]) {
+			expect(player.src).toBe(`blob:${id}`);
+			player.dispatchEvent(new Event('ended'));
+		}
+	} finally {
+		queue.setAudioElement(null);
+		urls.mockRestore();
+		revoke.mockRestore();
+		unmount();
+		vi.unstubAllGlobals();
+	}
+});
+
+async function subscriptionPriorities(sources: string[]) {
+	const { speakTextStream } = await import('@/lib/speechPipeline');
+	const context = await import('@/context/AppSettingsContext');
+	const settings = vi
+		.spyOn(context, 'useAppSettings')
+		.mockReturnValue({ settings: { voice_id: 'voz-elegida' } } as ReturnType<
+			typeof context.useAppSettings
+		>);
+	vi.clearAllMocks();
+	vi.stubGlobal('EventSource', FakeEventSource);
+	const previous = FakeEventSource.instance;
+	const { unmount } = render(<StreamChat />);
+	try {
+		await waitFor(() => expect(FakeEventSource.instance).not.toBe(previous));
+		for (const source of sources) {
+			FakeEventSource.instance.emit('reaction', {
+				id: source,
+				type: 'reaction',
+				text: source,
+				metadata: { source, voice_enabled: true },
+			});
+		}
+		return vi.mocked(speakTextStream).mock.calls.map(([, options]) => ({
+			voice: options?.fish?.voiceId,
+			priority: options?.priority,
+		}));
+	} finally {
+		unmount();
+		settings.mockRestore();
+		vi.unstubAllGlobals();
+	}
+}
+
+it('TT-05D 25 usa la voz elegida al agradecer una suscripción', async () => {
+	const calls = await subscriptionPriorities(['tiktok_subscription']);
+	expect(calls).toHaveLength(1);
+	expect(calls[0].voice).toBe('voz-elegida');
+});
+
+it('TT-05D 26 las suscripciones tienen prioridad sobre regalos', async () => {
+	const calls = await subscriptionPriorities(['tiktok_gift', 'tiktok_subscription']);
+	expect(calls.map((c) => c.priority)).toEqual([9, 10]);
+});
+
+it('TT-05D 27 los lotes de suscripciones tienen la máxima prioridad', async () => {
+	const calls = await subscriptionPriorities(['tiktok_subscription', 'tiktok_subscription_batch']);
+	expect(calls.map((c) => c.priority)).toEqual([10, 11]);
+});
+
+it('TT-05D 28 no interrumpe el audio actual y ordena los agradecimientos pendientes', async () => {
+	const names = ['tiktok_gift', 'tiktok_subscription', 'tiktok_subscription_batch'];
+	const calls = await subscriptionPriorities(names);
+	const { AudioQueueManager } = await import('@/lib/audioQueueSingleton');
+	const queue = AudioQueueManager.getInstance();
+	const player = new Audio();
+	player.play = vi.fn().mockResolvedValue(undefined);
+	const urls = vi.spyOn(URL, 'createObjectURL');
+	const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+	queue.setAudioElement(player);
+	try {
+		urls.mockReturnValueOnce('blob:actual');
+		await queue.addToQueue(new Blob(), 'actual');
+		for (const [index, source] of names.entries()) {
+			urls.mockReturnValueOnce(`blob:${source}`);
+			await queue.addToQueue(new Blob(), source, undefined, undefined, calls[index].priority);
+		}
+		expect(player.play).toHaveBeenCalledOnce();
+		for (const id of [
+			'actual',
+			'tiktok_subscription_batch',
+			'tiktok_subscription',
+			'tiktok_gift',
+		]) {
+			expect(player.src).toBe(`blob:${id}`);
+			player.dispatchEvent(new Event('ended'));
+		}
+	} finally {
+		queue.setAudioElement(null);
+		urls.mockRestore();
+		revoke.mockRestore();
+	}
+});
+
+it('TT-06 26 conserva las suscripciones al saturarse de reacciones sociales', async () => {
+	const { speakTextStream } = await import('@/lib/speechPipeline');
+	const { AudioQueueManager } = await import('@/lib/audioQueueSingleton');
+	const queue = AudioQueueManager.getInstance();
+	const player = new Audio();
+	const played: string[] = [];
+	player.play = vi.fn(async () => {
+		played.push(player.src);
+	});
+	player.pause = vi.fn();
+	const urls = vi.spyOn(URL, 'createObjectURL');
+	const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+	queue.setAudioElement(player);
+	vi.clearAllMocks();
+	vi.stubGlobal('EventSource', FakeEventSource);
+	const previous = FakeEventSource.instance;
+	const { unmount } = render(<StreamChat />);
+	try {
+		await waitFor(() => expect(FakeEventSource.instance).not.toBe(previous));
+		urls.mockReturnValueOnce('blob:actual');
+		await queue.addToQueue(new Blob());
+		for (let i = 0; i < 6; i++) {
+			const source = i === 5 ? 'tiktok_subscription' : 'tiktok_like';
+			FakeEventSource.instance.emit('reaction', {
+				id: String(i),
+				type: 'reaction',
+				text: String(i),
+				metadata: { source, voice_enabled: true },
+			});
+			const options = vi.mocked(speakTextStream).mock.lastCall?.[1];
+			const kind = options?.tiktokReaction;
+			urls.mockReturnValueOnce(`blob:${i}`);
+			await queue.addToQueue(
+				new Blob(),
+				String(i),
+				undefined,
+				undefined,
+				options?.priority,
+				kind ? { kind, createdAt: performance.now() } : undefined,
+			);
+		}
+		for (let i = 0; i < 6; i++) player.dispatchEvent(new Event('ended'));
+		expect(played).toEqual(['blob:actual', 'blob:5', 'blob:0', 'blob:1', 'blob:2', 'blob:3']);
+	} finally {
+		queue.clearQueue();
+		queue.setAudioElement(null);
+		urls.mockRestore();
+		revoke.mockRestore();
+		unmount();
+		vi.unstubAllGlobals();
+	}
+});
+
+it('TT09 27 conserva el disparador de avatar y entrega el comentario una sola vez', async () => {
+	vi.clearAllMocks();
+	vi.stubGlobal('EventSource', FakeEventSource);
+	const { vrmManager } = await import('@/lib/avatar/vrmManager');
+	const previous = FakeEventSource.instance;
+	const view = render(<StreamChat />);
+	try {
+		await waitFor(() => expect(FakeEventSource.instance).not.toBe(previous));
+		const event = {
+			id: 'm1',
+			type: 'avatar_trigger',
+			source: 'kick',
+			trigger: 'chat_message',
+			data: { user: 'Paz', message: 'Hola' },
+		};
+		act(() => {
+			for (let i = 0; i < 2; i++) FakeEventSource.instance.emit('avatar_trigger', event);
+		});
+		expect(vrmManager.handleAvatarTrigger).toHaveBeenCalledExactlyOnceWith(event);
+		expect(mocks.addMessage.mock.calls.filter(([m]) => m.type === 'viewer')).toEqual([
+			[expect.objectContaining({ source: 'kick', user: 'Paz', content: 'Hola' })],
+		]);
+	} finally {
+		view.unmount();
+		vi.unstubAllGlobals();
+	}
+});

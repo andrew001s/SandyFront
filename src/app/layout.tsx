@@ -10,6 +10,7 @@ import {
 } from 'next/font/google';
 import Script from 'next/script';
 import './globals.css';
+import './screen-motion.css';
 import { AppProviders } from '@/components/providers/AppProviders';
 import { AppClarityProvider } from '@/components/providers/ClarityProvider';
 import { AppRollbarProvider } from '@/components/providers/RollbarProvider';

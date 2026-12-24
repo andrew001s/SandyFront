@@ -135,3 +135,128 @@ describe('onboarding navigation and recovery', () => {
 		expect(saveSettings).toHaveBeenCalledWith({ onboarding_completed: true }, { token: 'token' });
 	});
 });
+
+it('permite preparar solo el avatar y revisar sin exigir IA', async () => {
+	setup('welcome');
+	fireEvent.click(await screen.findByRole('button', { name: /Solo avatar/ }));
+	expect(await screen.findByText('Paso 1 de 3')).toBeVisible();
+	fireEvent.click(await screen.findByRole('button', { name: 'PNGTuber' }));
+	await waitFor(() =>
+		expect(screen.getByRole('button', { name: 'PNGTuber' })).toHaveAttribute(
+			'aria-pressed',
+			'true',
+		),
+	);
+	fireEvent.click(screen.getByText('Guardar y seguir'));
+	expect(await screen.findByText('Paso 2 de 3')).toBeVisible();
+	expect(screen.queryByText('Cámara')).toBeNull();
+	fireEvent.click(screen.getByText('Guardar y seguir'));
+	expect(await screen.findByText('Paso 3 de 3')).toBeVisible();
+	expect(screen.getByText(/PNGTuber elegido/)).toBeVisible();
+	expect(screen.queryByText('Faltan datos')).toBeNull();
+	fireEvent.click(screen.getByRole('button', { name: 'Revisar Avatar' }));
+	fireEvent.click(await screen.findByText('Atrás'));
+	fireEvent.click(await screen.findByRole('button', { name: /Avatar con IA/ }));
+	expect(await screen.findByText('Paso 1 de 7')).toBeVisible();
+});
+
+it('configura los rasgos antes de elegir el proveedor en la ruta con IA', async () => {
+	setup('welcome');
+	fireEvent.click(await screen.findByRole('button', { name: /Avatar con IA/ }));
+	fireEvent.click(await screen.findByRole('button', { name: 'LivLiv' }));
+	await waitFor(() =>
+		expect(screen.getByRole('button', { name: 'LivLiv' })).toHaveAttribute('aria-pressed', 'true'),
+	);
+	fireEvent.click(screen.getByText('Guardar y seguir'));
+	fireEvent.click(await screen.findByRole('button', { name: 'Amigable' }));
+	await waitFor(() => expect(screen.getByLabelText('Amabilidad')).toHaveValue('75'));
+	fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Luna' } });
+	await waitFor(() => expect(screen.getByLabelText('Nombre')).toHaveValue('Luna'));
+	fireEvent.click(screen.getByText('Guardar y seguir'));
+	expect(await screen.findByText('Paso 3 de 7')).toBeVisible();
+	expect(saveSettings).toHaveBeenCalledWith(
+		expect.objectContaining({
+			persona_profile: expect.objectContaining({
+				name: 'Luna',
+				trait_levels: expect.objectContaining({ kindness: 75 }),
+			}),
+		}),
+		expect.anything(),
+	);
+	expect(localStorage.getItem('sandy_avatar_software')).toBe('live2d');
+});
+
+it('solo pide cámara al probarla y libera el dispositivo al avanzar', async () => {
+	const stop = vi.fn();
+	const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
+	const previous = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+	Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+	try {
+		setup('controls', { path: 'avatar', avatarMode: 'vrm' });
+		fireEvent.click(await screen.findByText('Cámara'));
+		const test = await screen.findByText('Probar cámara');
+		expect(getUserMedia).not.toHaveBeenCalled();
+		fireEvent.click(test);
+		await screen.findByText('Finalizar prueba');
+		expect(getUserMedia).toHaveBeenCalledWith({ audio: false, video: true });
+		fireEvent.click(screen.getByText('Guardar y seguir'));
+		await screen.findByText('Paso 3 de 3');
+		expect(stop).toHaveBeenCalledTimes(1);
+	} finally {
+		if (previous) Object.defineProperty(navigator, 'mediaDevices', previous);
+		else Reflect.deleteProperty(navigator, 'mediaDevices');
+	}
+});
+
+it('espera la salida, invierte la dirección al volver y respeta el movimiento reducido', async () => {
+	const old = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate');
+	const pending: Array<() => void> = [];
+	const finish = () => {
+		for (const resolve of pending.splice(0)) resolve();
+	};
+	const animate = vi.fn((_frames: Keyframe[], options: KeyframeAnimationOptions) => ({
+		cancel: vi.fn(),
+		finished:
+			options.fill === 'forwards'
+				? new Promise<void>((resolve) => {
+						pending.push(resolve);
+					})
+				: Promise.resolve(),
+	}));
+	Object.defineProperty(HTMLElement.prototype, 'animate', { value: animate, configurable: true });
+	let reduced = false;
+	vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
+	try {
+		setup('welcome');
+		const start = await screen.findByRole('button', { name: /Solo avatar/ });
+		expect(animate).toHaveBeenCalled();
+		fireEvent.click(start);
+		await waitFor(() => expect(animate.mock.calls.at(-1)?.[1].fill).toBe('forwards'));
+		expect(screen.queryByText('Paso 1 de 3')).toBeNull();
+		finish();
+		await screen.findByText('Paso 1 de 3');
+		expect(animate.mock.calls.some(([frames]) => frames[0].transform === 'translateY(105%)')).toBe(
+			true,
+		);
+		animate.mockClear();
+		fireEvent.click(screen.getByText('Atrás'));
+		await waitFor(() => expect(animate.mock.calls.at(-1)?.[1].fill).toBe('forwards'));
+		finish();
+		const again = await screen.findByRole('button', { name: /Solo avatar/ });
+		expect(
+			animate.mock.calls.some(
+				([frames, options]) =>
+					options.fill === 'backwards' && frames[0].transform === 'translateY(-105%)',
+			),
+		).toBe(true);
+		reduced = true;
+		animate.mockClear();
+		fireEvent.click(again);
+		await screen.findByText('Paso 1 de 3');
+		expect(animate).not.toHaveBeenCalled();
+	} finally {
+		vi.unstubAllGlobals();
+		if (old) Object.defineProperty(HTMLElement.prototype, 'animate', old);
+		else Reflect.deleteProperty(HTMLElement.prototype, 'animate');
+	}
+});

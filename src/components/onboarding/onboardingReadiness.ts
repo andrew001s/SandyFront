@@ -15,6 +15,29 @@ export function voiceSignature(data: OnboardingFlowData) {
 	return fingerprint.toString(16);
 }
 
+function chatSummary(data: OnboardingFlowData) {
+	const channels = [
+		['Twitch', data.twitchConnected],
+		['Kick', data.kickConnected],
+		['YouTube', data.youtubeConnected],
+	] as const;
+	if (data.tiktokLinked === undefined && channels.every(([, connected]) => connected === undefined))
+		return 'Sin conexión comprobada';
+	return [
+		...channels.map(
+			([label, connected]) =>
+				`${label} · ${connected ? 'Conectado' : connected === false ? 'Sin conectar' : 'Sin comprobar'}`,
+		),
+		`TikTok LIVE · ${
+			data.tiktokLinked
+				? 'Canal vinculado'
+				: data.tiktokLinked === false
+					? 'Sin vincular'
+					: 'Sin comprobar'
+		}`,
+	].join('\n');
+}
+
 export function onboardingReadiness(data: OnboardingFlowData) {
 	const ai =
 		data.aiProvider === 'local'
@@ -27,7 +50,7 @@ export function onboardingReadiness(data: OnboardingFlowData) {
 		(data.ttsProvider === 'local_tts'
 			? Boolean(data.localTts?.baseUrl?.trim() && data.localTts.voice.trim())
 			: Boolean(data.fishAudioKey?.trim() && data.voiceId?.trim()));
-	return [
+	const [responses, voiceRow, microphone, avatar, chat] = [
 		{
 			step: 'ai',
 			label: 'Respuestas de IA',
@@ -57,16 +80,38 @@ export function onboardingReadiness(data: OnboardingFlowData) {
 			step: 'vtube-studio',
 			label: 'Avatar',
 			status: data.avatarMode
-				? `${{ pngtuber: 'PNGTuber', live2d: 'Live2D', vrm: 'VRM' }[data.avatarMode]} elegido, se prepara en el estudio`
+				? `${{ pngtuber: 'PNGTuber', live2d: 'Live2D', livliv: 'LivLiv', vrm: 'VRM' }[data.avatarMode]} elegido, se prepara en el estudio`
 				: 'Elegir en el estudio',
 		},
 		{
 			step: 'connections',
 			label: 'Chat del directo',
-			status:
-				data.twitchConnected || data.kickConnected || data.youtubeConnected
-					? 'Conexión detectada en este recorrido'
-					: 'Sin conexión comprobada',
+			status: chatSummary(data),
 		},
 	];
+	if (data.path === 'avatar')
+		return [
+			avatar,
+			{
+				step: 'controls',
+				label: 'Controles',
+				status: data.control
+					? `${{ camera: 'Cámara', mic: 'Micrófono', keys: 'Atajos' }[data.control]} · Activar en el estudio`
+					: 'Elegir en el estudio',
+			},
+		];
+	if (data.path === 'ai')
+		return [
+			avatar,
+			{
+				step: 'sandy-core',
+				label: 'Personalidad',
+				status: data.personaProfile?.name || 'Personalizar en el estudio',
+			},
+			responses,
+			voiceRow,
+			microphone,
+			chat,
+		];
+	return [responses, voiceRow, microphone, avatar, chat];
 }

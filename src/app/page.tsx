@@ -1,12 +1,13 @@
 import { Landing } from '@/components/landing/Landing';
+import { tiktokFaq } from '@/components/landing/tiktokFaq';
 import { metadataBase, sharedDescription, sharedOpenGraphImage, sharedSiteName } from '@/lib/seo';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
 	metadataBase,
-	title: 'VTuber con IA gratis para Twitch, Kick y YouTube | Sandy Studio',
+	title: 'VTuber con IA para TikTok LIVE, Twitch, Kick y YouTube | Sandy Studio',
 	description:
-		'Crea tu VTuber con IA gratis: avatar inteligente que habla con tu chat, responde con voz natural, lip sync en tiempo real para PNGTuber, Live2D y VRM en el navegador y modera tu stream en vivo.',
+		'Crea tu VTuber con IA gratis para TikTok LIVE, Twitch, Kick y YouTube. Responde al chat con voz, reacciona a regalos y anima tu avatar desde el navegador.',
 	keywords: [
 		'vtuber con ia',
 		'vtuber inteligencia artificial',
@@ -21,6 +22,7 @@ export const metadata: Metadata = {
 		'bot para twitch con ia',
 		'chat bot twitch ia',
 		'vtuber kick con ia',
+		'vtuber tiktok live con ia',
 		'avatar streaming inteligencia artificial',
 		'lip sync vtuber ia',
 		'vrm avatar ia',
@@ -30,7 +32,7 @@ export const metadata: Metadata = {
 		canonical: '/',
 	},
 	openGraph: {
-		title: 'VTuber con IA gratis para Twitch, Kick y YouTube | Sandy Studio',
+		title: 'VTuber con IA para TikTok LIVE, Twitch, Kick y YouTube | Sandy Studio',
 		description: sharedDescription,
 		type: 'website',
 		siteName: sharedSiteName,
@@ -49,9 +51,9 @@ export const metadata: Metadata = {
 		card: 'summary_large_image',
 		site: '@ElShandrew',
 		creator: '@ElShandrew',
-		title: 'VTuber con IA gratis para Twitch, Kick y YouTube | Sandy Studio',
+		title: 'VTuber con IA para TikTok LIVE, Twitch, Kick y YouTube | Sandy Studio',
 		description:
-			'Crea tu propio VTuber con IA: lee tu chat, responde con voz y se mueve en PNGTuber, Live2D o VRM en el navegador.',
+			'Tu VTuber con IA para TikTok LIVE, Twitch, Kick y YouTube. Conversa con tu chat y reacciona a regalos en directo.',
 		images: [sharedOpenGraphImage],
 	},
 };
@@ -97,7 +99,7 @@ export default function LandingPage() {
 							applicationCategory: 'MultimediaApplication',
 							operatingSystem: 'Web',
 							featureList: [
-								'VTuber con IA para Twitch, Kick y YouTube',
+								'VTuber con IA para TikTok LIVE, Twitch, Kick y YouTube',
 								'Sincronización labial en tiempo real (Lip Sync 60 FPS)',
 								'Estudio integrado para PNGTuber, Live2D y VRM',
 								'Síntesis de voz natural y texto a voz (TTS)',
@@ -116,10 +118,15 @@ export default function LandingPage() {
 							mainEntity: [
 								{
 									'@type': 'Question',
+									name: tiktokFaq.question,
+									acceptedAnswer: { '@type': 'Answer', text: tiktokFaq.answer },
+								},
+								{
+									'@type': 'Question',
 									name: '¿Cómo funciona un VTuber con IA?',
 									acceptedAnswer: {
 										'@type': 'Answer',
-										text: 'Un VTuber con IA lee los mensajes del chat en plataformas como Twitch, Kick y YouTube en tiempo real, genera respuestas inteligentes con modelos de IA avanzados y mueve la boca de tu avatar 2D o 3D con sincronización labial y voz natural.',
+										text: 'Un VTuber con IA lee los mensajes del chat en plataformas como TikTok LIVE, Twitch, Kick y YouTube en tiempo real, genera respuestas inteligentes con modelos de IA avanzados y mueve la boca de tu avatar 2D o 3D con sincronización labial y voz natural.',
 									},
 								},
 								{
@@ -127,7 +134,7 @@ export default function LandingPage() {
 									name: '¿Necesito experiencia técnica para usarlo?',
 									acceptedAnswer: {
 										'@type': 'Answer',
-										text: 'No. Conectas tu canal de Twitch, Kick o YouTube con OAuth, eliges el modelo de IA, la voz y el avatar desde el panel visual de Sandy Studio con clics, sin necesidad de programar.',
+										text: 'No. Conectas Twitch, Kick o YouTube con OAuth, o TikTok LIVE con tu usuario público. Eliges el modelo de IA, la voz y el avatar desde el panel visual de Sandy Studio con clics, sin necesidad de programar.',
 									},
 								},
 								{

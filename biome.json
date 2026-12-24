@@ -18,7 +18,7 @@
 			"skills-lock.json",
 			"**/dist",
 			"CHANGELOG.md",
-			"pnpm-lock.yaml",
+			"bun.lock",
 			".next",
 			"out",
 			"tsconfig.json"

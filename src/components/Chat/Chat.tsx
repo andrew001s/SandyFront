@@ -8,6 +8,7 @@ import { useVoiceErrorReporter } from '@/hooks/useVoiceErrorReporter';
 import { getAiErrorMessage } from '@/lib/ai-errors';
 import { getStoredAiProvider } from '@/lib/ai-provider';
 import { vrmManager } from '@/lib/avatar/vrmManager';
+import { beginConversation, streamActivity } from '@/lib/conversationActivity';
 import { trackAiResponseSucceeded } from '@/lib/posthog-activation';
 import { singleChunkStream, speakTextStream, speechDeduplicator } from '@/lib/speechPipeline';
 import { getStoredTtsProvider } from '@/lib/tts-provider';
@@ -19,9 +20,22 @@ import { toast } from 'sonner';
 
 type StreamEventPayload = AvatarBackendPayload & {
 	client_id?: number;
+	trigger?: string;
+	source?: string;
+	data?: Record<string, unknown>;
 };
 
 type StreamEventName = 'speech' | 'reaction' | 'system' | 'avatar_trigger';
+
+// La voz de chat usa 6. Ordenar solo el audio pendiente.
+const tikTokVoicePriority = new Map([
+	['tiktok_subscription_batch', 11],
+	['tiktok_subscription', 10],
+	['tiktok_gift', 9],
+	['tiktok_follow', 8],
+	['tiktok_share', 7],
+	['tiktok_like', 5],
+]);
 
 const backendUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 const RECONNECT_BASE_DELAY_MS = 1500;
@@ -80,7 +94,12 @@ const StreamChat = () => {
 	const { report: reportVoiceError, reset: resetVoiceErrors } = useVoiceErrorReporter();
 
 	const queueVoice = useCallback(
-		async (text: string, trackAiSuccess = false) => {
+		async (
+			text: string,
+			trackAiSuccess = false,
+			priority = 6,
+			tiktokReaction?: 'social' | 'support',
+		) => {
 			if (settings?.feature_flags?.voice_replies === false) {
 				return;
 			}
@@ -91,6 +110,8 @@ const StreamChat = () => {
 			// permite empezar a sonar tras sintetizar la primera en vez de esperar
 			// al audio de todo el texto.
 			await speakTextStream(singleChunkStream(text), {
+				priority,
+				tiktokReaction,
 				fish: {
 					apiKey: settings?.fish_audio_key ?? '',
 					voiceId: settings?.voice_id ?? '',
@@ -143,7 +164,13 @@ const StreamChat = () => {
 			}
 		};
 
+		const pendingTurns = new Map<string, () => void>();
+		const releaseAll = () => {
+			for (const release of pendingTurns.values()) release();
+			pendingTurns.clear();
+		};
 		const closeStream = () => {
+			releaseAll();
 			clearReconnectTimer();
 			streamRef.current?.close();
 			streamRef.current = null;
@@ -190,6 +217,7 @@ const StreamChat = () => {
 					return;
 				}
 
+				streamActivity(normalizedType);
 				if (normalizedType === 'speech') {
 					if (!speechText) {
 						return;
@@ -236,6 +264,19 @@ const StreamChat = () => {
 				}
 
 				if (normalizedType === 'reaction') {
+					const priority = tikTokVoicePriority.get(parsedData.metadata?.source ?? '');
+					if (
+						priority !== undefined &&
+						parsedData.metadata?.voice_enabled === true &&
+						reactionText
+					) {
+						void queueVoiceRef
+							.current(reactionText, false, priority, priority >= 9 ? 'support' : 'social')
+							.catch(() => {
+								processedMessages.current.delete(messageKey);
+								toast.error('No se pudo reproducir el agradecimiento de TikTok.');
+							});
+					}
 					processedMessages.current.add(messageKey);
 					trimProcessedMessages(processedMessages);
 					addMessageRef.current({
@@ -253,6 +294,28 @@ const StreamChat = () => {
 				}
 
 				if (normalizedType === 'avatar_trigger') {
+					const { source, data, id, trigger } = parsedData;
+					if (
+						trigger === 'chat_message' &&
+						id &&
+						(source === 'tiktok' ||
+							source === 'twitch' ||
+							source === 'kick' ||
+							source === 'youtube') &&
+						typeof data?.user === 'string' &&
+						data.user.trim() &&
+						typeof data.message === 'string' &&
+						data.message.trim()
+					) {
+						addMessageRef.current({
+							type: 'viewer',
+							id,
+							source,
+							user: data.user,
+							content: data.message,
+							timestamp: parsedData.timestamp || new Date().toISOString(),
+						});
+					}
 					processedMessages.current.add(messageKey);
 					trimProcessedMessages(processedMessages);
 					vrmManager.handleAvatarTrigger(
@@ -305,6 +368,20 @@ const StreamChat = () => {
 		};
 
 		const attachStreamListeners = (eventSource: EventSource) => {
+			eventSource.addEventListener('conversation_activity', (event) => {
+				if (streamRef.current !== eventSource) return;
+				const { id, active } = JSON.parse((event as MessageEvent<string>).data);
+				if (active && !pendingTurns.has(id)) {
+					const end = beginConversation();
+					const release = () => {
+						clearTimeout(timeout);
+						pendingTurns.delete(id);
+						end();
+					};
+					const timeout = setTimeout(release, 300000);
+					pendingTurns.set(id, release);
+				} else if (!active) pendingTurns.get(id)?.();
+			});
 			const listeners: Array<{
 				event: StreamEventName;
 				handler: (event: MessageEvent<string>) => void;
@@ -349,6 +426,7 @@ const StreamChat = () => {
 					return;
 				}
 
+				releaseAll();
 				eventSource.close();
 				streamRef.current = null;
 				scheduleReconnect('error');
@@ -388,6 +466,7 @@ const StreamChat = () => {
 		void openStream();
 
 		return () => {
+			releaseAll();
 			isMountedRef.current = false;
 			if (reconnectTimerRef.current) {
 				clearTimeout(reconnectTimerRef.current);

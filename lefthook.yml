@@ -7,7 +7,7 @@
 #   commands:
 #     packages-audit:
 #       tags: frontend security
-#       run: yarn audit
+#       run: bun audit
 #     gems-audit:
 #       tags: backend security
 #       run: bundle audit
@@ -17,7 +17,7 @@
 #   commands:
 #     eslint:
 #       glob: "*.{js,ts,jsx,tsx}"
-#       run: yarn eslint {staged_files}
+#       run: bun run eslint {staged_files}
 #     rubocop:
 #       tags: backend style
 #       glob: "*.rb"
@@ -53,7 +53,7 @@ pre-commit:
         - '**/skills-lock.json'
       env:
         PATH: "/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin:./node_modules/.bin:$PATH"
-      run: npx @biomejs/biome check --write --no-errors-on-unmatched --files-ignore-unknown=true --colors=off {staged_files}
+      run: bun run biome check --write --no-errors-on-unmatched --files-ignore-unknown=true --colors=off {staged_files}
       stage_fixed: true
       
 commit-msg:
@@ -61,4 +61,4 @@ commit-msg:
     lint-commit-msg:
       env:
         PATH: "/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin:./node_modules/.bin:$PATH"
-      run: npx commitlint --edit
+      run: bun run commitlint --edit

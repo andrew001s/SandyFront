@@ -12,11 +12,16 @@ import { Live2dExpressionsPanel } from '@/containers/avatar/components/2d/Live2d
 import { Live2dRenderer } from '@/containers/avatar/components/2d/Live2dRenderer';
 import { LivlivExpressionsPanel } from '@/containers/avatar/components/2d/LivlivExpressionsPanel';
 import { LivlivRenderer } from '@/containers/avatar/components/2d/LivlivRenderer';
+import { LocalAvatarTrackingPanel } from '@/containers/avatar/components/2d/LocalAvatarTrackingPanel';
 import { PngTuberRenderer } from '@/containers/avatar/components/2d/PngTuberRenderer';
 import {
 	type AutomaticReactionSelection,
 	AutomaticReactionsCard,
 } from '@/containers/avatar/components/AutomaticReactionsCard';
+import {
+	CaptionsOverlayButton,
+	SpeechCaptionsLayer,
+} from '@/containers/avatar/components/common/CaptionsOverlayButton';
 import {
 	type StudioActiveTool,
 	StudioDock,
@@ -69,6 +74,7 @@ export function Avatar2dCanvas({
 	const [isFullscreen, setIsFullscreen] = useState(false);
 	const [isHudVisible, setIsHudVisible] = useState(true);
 	const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+	const [isSpeechActive, setIsSpeechActive] = useState(false);
 	const [copied, setCopied] = useState(false);
 	const [bgState, setBgState] = useState<VrmBackgroundState>(DEFAULT_VRM_BACKGROUND_STATE);
 	const [isDragging, setIsDragging] = useState(false);
@@ -87,6 +93,7 @@ export function Avatar2dCanvas({
 		const unsubAudio = AudioQueueManager.getInstance().subscribe((playing) => {
 			setIsPlayingAudio(playing);
 		});
+		const unsubSpeech = AudioQueueManager.getInstance().subscribeSpeechState(setIsSpeechActive);
 		const handleFullscreenChange = () => {
 			setIsFullscreen(Boolean(document.fullscreenElement));
 		};
@@ -94,6 +101,7 @@ export function Avatar2dCanvas({
 		return () => {
 			unsubState();
 			unsubAudio();
+			unsubSpeech();
 			document.removeEventListener('fullscreenchange', handleFullscreenChange);
 		};
 	}, []);
@@ -340,15 +348,17 @@ export function Avatar2dCanvas({
 								event.target.value = '';
 							}}
 						/>
-						<Button
-							variant='ghost'
-							size='sm'
-							onClick={() => modelFileInputRef.current?.click()}
-							className='h-8 shrink-0 gap-1.5 bg-background/85 px-2 text-xs'
-						>
-							<Upload className='size-3.5' />
-							<span>Cargar modelo</span>
-						</Button>
+						{currentMode === 'live2d' && (
+							<Button
+								variant='ghost'
+								size='sm'
+								onClick={() => modelFileInputRef.current?.click()}
+								className='h-8 shrink-0 gap-1.5 bg-background/85 px-2 text-xs'
+							>
+								<Upload className='size-3.5' />
+								<span>Cargar modelo</span>
+							</Button>
+						)}
 						<Button
 							variant='ghost'
 							size='sm'
@@ -359,6 +369,7 @@ export function Avatar2dCanvas({
 							{copied ? <Check className='size-3.5' /> : <Copy className='size-3.5' />}
 							<span>Overlay OBS</span>
 						</Button>
+						<CaptionsOverlayButton />
 					</div>
 				</div>
 			)}
@@ -375,6 +386,7 @@ export function Avatar2dCanvas({
 				>
 					{/* Capa de fondo */}
 					{!externalAvatar && renderBackgroundLayer()}
+					{!externalAvatar && <SpeechCaptionsLayer editable />}
 					{/* Renderizador activo: PNGTuber o Live2D */}
 					{externalAvatar ? (
 						<div className='h-full overflow-y-auto overscroll-contain p-3 pb-24 md:pr-24 md:pb-3'>
@@ -398,6 +410,12 @@ export function Avatar2dCanvas({
 					)}
 					{/* Dock Lateral Vertical Unificado (Lado derecho homologado) */}
 					{!externalAvatar && <SupportWatermark dockVisible={isHudVisible} />}
+					{currentMode === 'live2d' && !externalAvatar && (
+						<LocalAvatarTrackingPanel
+							open={activeTool === 'tracking' && isHudVisible}
+							onClose={() => setActiveTool(null)}
+						/>
+					)}
 					<StudioDock
 						serviceControlsOnly={externalAvatar}
 						showManualExpressions
@@ -405,6 +423,8 @@ export function Avatar2dCanvas({
 						activeTool={activeTool}
 						onToggleTool={(tool) => setActiveTool(tool)}
 						isPlayingAudio={isPlayingAudio}
+						isSpeechActive={isSpeechActive}
+						onStopSpeech={() => AudioQueueManager.getInstance().clearQueue()}
 						isFullscreen={isFullscreen}
 						onToggleFullscreen={handleToggleFullscreen}
 						isHudVisible={isHudVisible}

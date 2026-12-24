@@ -175,3 +175,36 @@ export function matchesVrmTriggerFilter(
 			return candidate.includes(filter);
 	}
 }
+
+export function createVrmTriggerSampleEvent(rule: VrmTriggerRule): {
+	trigger: VrmTriggerName;
+	data: Record<string, unknown>;
+} {
+	const sampleText = rule.contains?.trim() || 'Mensaje de prueba';
+	const userOrChannelTrigger = ['follow', 'subscribe', 'sub_gift', 'raid'].includes(rule.trigger);
+	const sampleUser = userOrChannelTrigger
+		? rule.matchMode === 'exact' && rule.contains?.trim()
+			? rule.contains.trim()
+			: [rule.userContains?.trim(), rule.contains?.trim()].filter(Boolean).join(' ') ||
+				'sandy_viewer'
+		: rule.userContains?.trim() || 'sandy_viewer';
+	const sampleAmount = Math.max(1, rule.minAmount ?? 100);
+	const data: Record<string, unknown> = { user: sampleUser };
+
+	switch (rule.trigger) {
+		case 'chat_message':
+		case 'subscription_message':
+			data.message = sampleText;
+			break;
+		case 'cheer':
+			data.message = sampleText;
+			data.bits = sampleAmount;
+			break;
+		case 'channel_point_reward':
+			data.rewardId = rule.rewardId ?? 'sample-reward';
+			data.rewardTitle = sampleText;
+			break;
+	}
+
+	return { trigger: rule.trigger, data };
+}

@@ -133,7 +133,7 @@ export function VoiceSection({
 			<SettingsSectionCard
 				icon={<Volume2 className='size-5' />}
 				title='Voz sintética (TTS)'
-				description='Elige el motor de voz de Sandy: gratuito en la nube (Edge TTS), local en tu PC con voz clonada (XTTS-v2), o Fish Audio.'
+				description='Elige el motor de voz de Sandy Studio: gratuito en la nube (Edge TTS), local en tu PC con voz clonada (XTTS-v2), o Fish Audio.'
 				statusLabel={fishState}
 				statusTone={
 					activeProvider === 'edge_tts'

@@ -29,7 +29,10 @@ export default function AccountPage() {
 					description='Gestiona tu sesión, correo electrónico, autenticación multifactor y datos vinculados a tu cuenta.'
 				/>
 
-				<div className='w-full overflow-hidden rounded-xl border border-border bg-card p-4 shadow-xs sm:p-6'>
+				<div
+					data-entrance='rise'
+					className='w-full overflow-hidden rounded-xl border border-border bg-card p-4 shadow-xs sm:p-6'
+				>
 					<Show
 						when='signed-in'
 						fallback={

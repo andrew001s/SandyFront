@@ -3,6 +3,7 @@
 import { Live2dRenderer } from '@/containers/avatar/components/2d/Live2dRenderer';
 import { LivlivRenderer } from '@/containers/avatar/components/2d/LivlivRenderer';
 import { PngTuberRenderer } from '@/containers/avatar/components/2d/PngTuberRenderer';
+import { SpeechCaptionsLayer } from '@/containers/avatar/components/common/CaptionsOverlayButton';
 import { SupportWatermark } from '@/containers/avatar/components/common/SupportWatermark';
 import {
 	DEFAULT_VRM_BACKGROUND_STATE,
@@ -86,6 +87,7 @@ export default function Avatar2dOverlayPage() {
 			) : state ? (
 				<PngTuberRenderer config={state.pngtuber} interactive={false} />
 			) : null}
+			<SpeechCaptionsLayer />
 			<SupportWatermark />
 		</main>
 	);

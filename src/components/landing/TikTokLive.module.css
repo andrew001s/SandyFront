@@ -1,0 +1,75 @@
+.sandy {
+	width: 90%;
+	margin: 1rem auto 0;
+	transform-origin: 50% 90%;
+}
+.gift {
+	display: flex;
+	gap: .5rem;
+	align-items: center;
+	width: fit-content;
+	background: #513675;
+	color: #fff;
+	padding: .4rem .75rem;
+	border-radius: 1rem;
+	margin: .65rem 0;
+}
+.heart {
+	opacity: 0;
+}
+.play .comment,
+.play .gift,
+.play .reply {
+	animation: arrive .75s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.play .gift {
+	animation-delay: 1.25s;
+}
+.play .reply {
+	animation-delay: 2.8s;
+}
+.play .sandy {
+	animation: thank 1.45s 1.75s ease-in-out;
+}
+.play .heart {
+	animation: floatUp 2.1s ease-out;
+}
+@keyframes arrive {
+	from {
+		opacity: 0;
+		transform: translateY(12px);
+	}
+}
+@keyframes thank {
+	0%,
+	100% {
+		transform: none;
+	}
+	38% {
+		transform: translateY(-8px) rotate(-3deg) scale(1.035);
+	}
+	70% {
+		transform: rotate(1.2deg);
+	}
+}
+@keyframes floatUp {
+	0% {
+		opacity: 0;
+		transform: scale(0.4);
+	}
+	25% {
+		opacity: 1;
+	}
+	70% {
+		opacity: 0.8;
+	}
+	100% {
+		opacity: 0;
+		transform: translate(-12px, -120px) scale(1.1);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.play * {
+		animation: none !important;
+	}
+}

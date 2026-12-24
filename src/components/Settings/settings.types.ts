@@ -16,8 +16,11 @@ export type SettingsFormState = {
 	fish_audio_key: string;
 	voice_id: string;
 	chunk_size: number;
+	smart_chat?: import('@/api/settings').SettingsPayload['smart_chat'];
 	chat_trigger_mode: ChatTriggerMode;
 	chat_command: string;
+	long_memory?: import('@/api/settings').MemoryOptions;
+	conversation_memory_enabled: boolean;
 };
 
 /**
@@ -25,7 +28,7 @@ export type SettingsFormState = {
  * - 'batch': agrupa `chunk_size` mensajes y responde al lote.
  * - 'command': solo responde a los mensajes que empiezan por `chat_command`.
  */
-export type ChatTriggerMode = 'batch' | 'command';
+export type ChatTriggerMode = 'batch' | 'command' | 'smart';
 
 export type OpenRouterModel = {
 	id: string;

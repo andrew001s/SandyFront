@@ -1,6 +1,6 @@
 const STT_PROVIDER_KEY = 'sandy_stt_provider';
 
-export type SttProvider = 'azure' | 'browser';
+export type SttProvider = 'azure' | 'browser' | 'local';
 
 export function getStoredSttProvider(): SttProvider | null {
 	if (typeof window === 'undefined') {
@@ -9,7 +9,7 @@ export function getStoredSttProvider(): SttProvider | null {
 
 	try {
 		const value = window.localStorage.getItem(STT_PROVIDER_KEY);
-		return value === 'browser' || value === 'azure' ? value : null;
+		return value === 'browser' || value === 'azure' || value === 'local' ? value : null;
 	} catch {
 		return null;
 	}

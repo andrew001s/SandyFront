@@ -19,9 +19,12 @@ import {
 	type VrmTriggerName,
 	type VrmTriggerRule,
 	addVrmTriggerRule,
+	createVrmTriggerSampleEvent,
+	matchesVrmTriggerFilter,
 } from '@/lib/avatar/vrmTriggerGraph';
 import { Check, ChevronDown, CircleHelp, Play, Plus, Radio, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 
 interface Props {
 	error: boolean;
@@ -93,6 +96,11 @@ export function VrmStudioTriggersPanel({
 		onChange(next);
 	};
 
+	const addQuickRule = (trigger: VrmTriggerName, action: VrmTriggerAction) => {
+		const base = addVrmTriggerRule();
+		update([...rules, { ...base, trigger, contains: '', action }]);
+	};
+
 	const updateRule = (id: string, patch: Partial<VrmTriggerRule>) => {
 		update(rules.map((rule) => (rule.id === id ? { ...rule, ...patch } : rule)));
 	};
@@ -148,6 +156,19 @@ export function VrmStudioTriggersPanel({
 	const filteredRewards = channelRewards.filter((reward) =>
 		reward.title.toLocaleLowerCase().includes(rewardSearch.trim().toLocaleLowerCase()),
 	);
+	const previewRule = (rule: VrmTriggerRule) => {
+		const sampleEvent = createVrmTriggerSampleEvent(rule);
+		if (!matchesVrmTriggerFilter(rule, sampleEvent.data)) {
+			toast.error('El evento de ejemplo no cumple los filtros de esta regla.');
+			return;
+		}
+		const actionData = { ...sampleEvent.data };
+		if (rule.action.type === 'emoji_rain' && !actionData.message && !actionData.input) {
+			actionData.message = '🎉';
+		}
+		vrmManager.executeTriggerAction(rule.action, true, actionData);
+		toast.success('La regla respondió al evento de prueba.');
+	};
 
 	return (
 		<>
@@ -878,19 +899,19 @@ export function VrmStudioTriggersPanel({
 								</div>
 							)}
 							<Button
+								aria-label={`Probar regla ${rule.trigger}`}
 								className='w-full'
-								onClick={() =>
-									vrmManager.executeTriggerAction(
-										rule.action,
-										true,
-										rule.action.type === 'emoji_rain' ? { message: '🎉' } : {},
-									)
-								}
+								disabled={!rule.enabled}
+								onClick={() => previewRule(rule)}
 								size='sm'
 								variant='secondary'
+								title='Simula un evento, aplica los filtros y activa solo esta regla'
 							>
-								<Play className='mr-1 size-3.5' /> Probar acción
+								<Play className='mr-1 size-3.5' /> Probar regla
 							</Button>
+							<p className='text-[10px] text-muted-foreground'>
+								La simulación no requiere servicios de emisión.
+							</p>
 						</article>
 					))}
 				</div>
@@ -904,6 +925,57 @@ export function VrmStudioTriggersPanel({
 				>
 					<Plus className='mr-1 size-3.5' /> Añadir regla
 				</Button>
+				<div className='space-y-1.5 border-border/60 border-t pt-2'>
+					<p className='font-medium text-[10px] text-muted-foreground'>Plantillas rápidas</p>
+					<div className='grid grid-cols-3 gap-1.5'>
+						<Button
+							className='h-auto min-h-9 px-1.5 py-1 text-[10px] leading-tight'
+							disabled={loading || error}
+							onClick={() =>
+								addQuickRule('follow', {
+									type: 'expression',
+									expression: 'happy',
+									durationSeconds: 4,
+								})
+							}
+							size='sm'
+							variant='outline'
+						>
+							Follow feliz
+						</Button>
+						<Button
+							className='h-auto min-h-9 px-1.5 py-1 text-[10px] leading-tight'
+							disabled={loading || error}
+							onClick={() =>
+								addQuickRule('subscribe', {
+									type: 'throw_object',
+									kind: 'heart',
+									strength: 1,
+								})
+							}
+							size='sm'
+							variant='outline'
+						>
+							Sub corazón
+						</Button>
+						<Button
+							className='h-auto min-h-9 px-1.5 py-1 text-[10px] leading-tight'
+							disabled={loading || error}
+							onClick={() =>
+								addQuickRule('raid', {
+									type: 'throw_object',
+									kind: 'random',
+									strength: 1,
+								})
+							}
+							size='sm'
+							variant='outline'
+						>
+							Raid sorpresa
+						</Button>
+					</div>
+					<p className='text-[10px] text-muted-foreground'>Puedes modificar o borrar cada regla.</p>
+				</div>
 			</section>
 			<Dialog
 				open={rewardDialogRuleId !== null}

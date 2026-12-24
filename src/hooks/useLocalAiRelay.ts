@@ -16,9 +16,15 @@ import { useMessages } from '@/context/MessagesContext';
 import { useVoiceErrorReporter } from '@/hooks/useVoiceErrorReporter';
 import { getAiErrorCode, getAiErrorMessage } from '@/lib/ai-errors';
 import { getStoredAiProvider } from '@/lib/ai-provider';
-import { resolveLocalAiSettings } from '@/lib/local-ai-config';
+import { beginConversation } from '@/lib/conversationActivity';
+import { getStoredLocalAiMode, resolveLocalAiSettings } from '@/lib/local-ai-config';
+import { buildLocalBrowserPrompt } from '@/lib/localAiPrompt';
+import { streamLocalBrowserAi } from '@/lib/localBrowserAi';
+import { getStoredLocalBrowserModel } from '@/lib/localBrowserModels';
+import { withExamples } from '@/lib/personaExamples';
 import { trackAiResponseSucceeded } from '@/lib/posthog-activation';
 import { speakTextStream } from '@/lib/speechPipeline';
+import { cleanSpeechText } from '@/lib/speechText';
 import { getStoredTtsProvider } from '@/lib/tts-provider';
 import { useAuth } from '@clerk/nextjs';
 import posthog from 'posthog-js';
@@ -63,6 +69,7 @@ export function useLocalAiRelay(): void {
 
 	const provider = getStoredAiProvider() ?? settings?.ai_provider ?? 'gemini';
 	const isLocal = provider === 'local';
+	const localAiMode = getStoredLocalAiMode();
 
 	// La config se lee desde un ref: el listener vive fuera del ciclo de render
 	// y se quedaría con el valor del render que lo creó.
@@ -90,6 +97,42 @@ export function useLocalAiRelay(): void {
 			reconnectRef.current = setTimeout(() => void open(), delay);
 		};
 
+		const streamLocalModel = (
+			message: string,
+			basePrompt: string,
+			kind: 'voice' | 'chat' | 'reaction' | 'speech' | 'structured' | 'moderation' = 'chat',
+			stop: string[] = [],
+		) => {
+			const systemPrompt =
+				kind === 'voice' || kind === 'chat'
+					? withExamples(
+							basePrompt,
+							message,
+							settingsRef.current?.persona_profile?.conversation_examples,
+							localAiMode === 'webgpu' ? 'webgpu' : 'api',
+						)
+					: basePrompt;
+			return localAiMode === 'webgpu'
+				? streamLocalBrowserAi(
+						buildLocalBrowserPrompt(systemPrompt, kind),
+						message,
+						undefined,
+						undefined,
+						getStoredLocalBrowserModel(),
+						kind === 'structured' || kind === 'moderation'
+							? 'strict'
+							: kind === 'voice' || kind === 'speech'
+								? 'voice'
+								: 'chat',
+						stop,
+					)
+				: streamLocalCompletion(configRef.current, {
+						message,
+						systemPrompt,
+						observability: createLocalAiObservabilityContext(),
+					});
+		};
+
 		/**
 		 * Tarea completa: el navegador llama a su modelo y encadena la voz sin
 		 * devolver el texto al backend para hablar. Es el mismo recorrido que el
@@ -101,9 +144,9 @@ export function useLocalAiRelay(): void {
 			if (!task) return;
 			if (isDuplicateAiTask(task.id, seenTaskIds.current)) return;
 
-			const { baseUrl, model } = configRef.current;
+			const { baseUrl } = configRef.current;
 			const ajustes = settingsRef.current;
-			if (!baseUrl) return;
+			if (localAiMode === 'api' && !baseUrl) return;
 
 			const vtuberName = ajustes?.persona_profile?.name?.trim() || 'Sandy';
 			const conVoz = ajustes?.feature_flags?.voice_replies !== false;
@@ -119,20 +162,17 @@ export function useLocalAiRelay(): void {
 			let llmLatencyMs: number | undefined;
 			let ttsGenerationMs = 0;
 
-			const deltas = streamLocalCompletion(
-				{ baseUrl, model },
-				{
-					message: task.message,
-					systemPrompt: task.systemInstruction,
-					observability: createLocalAiObservabilityContext(),
-				},
-			);
+			const taskKind = ['chat', 'reaction', 'speech', 'voice'].includes(task.kind)
+				? (task.kind as 'chat' | 'reaction' | 'speech' | 'voice')
+				: 'chat';
+			const deltas = streamLocalModel(task.message, task.systemInstruction, taskKind, task.stop);
 
 			try {
 				let texto = '';
 				if (canVoice) {
 					resetVoiceErrors();
 					texto = await speakTextStream(deltas, {
+						priority: taskKind === 'voice' ? 10 : taskKind === 'reaction' ? 8 : 6,
 						provider: ttsProvider,
 						fish: { apiKey, voiceId },
 						onTextComplete: (_text, durationMs) => {
@@ -147,6 +187,7 @@ export function useLocalAiRelay(): void {
 					for await (const delta of deltas) {
 						texto += delta;
 					}
+					texto = cleanSpeechText(texto);
 					llmLatencyMs = performance.now() - interactionStartedAt;
 				}
 
@@ -194,8 +235,8 @@ export function useLocalAiRelay(): void {
 			const request = parseRelayRequest(JSON.parse(raw));
 			if (!request) return;
 
-			const { baseUrl, model } = configRef.current;
-			if (!baseUrl) {
+			const { baseUrl } = configRef.current;
+			if (localAiMode === 'api' && !baseUrl) {
 				await sendRelayError(
 					request.requestId,
 					'error.missing-config',
@@ -205,13 +246,14 @@ export function useLocalAiRelay(): void {
 			}
 
 			try {
-				const deltas = streamLocalCompletion(
-					{ baseUrl, model },
-					{
-						message: request.message,
-						systemPrompt: request.systemInstruction,
-						observability: createLocalAiObservabilityContext(),
-					},
+				const requestKind = ['structured', 'moderation', 'speech', 'voice'].includes(request.kind)
+					? (request.kind as 'structured' | 'moderation' | 'speech' | 'voice')
+					: 'chat';
+				const deltas = streamLocalModel(
+					request.message,
+					request.systemInstruction,
+					requestKind,
+					request.stop,
 				);
 
 				// Respuestas de una sola pieza: la clasificación necesita el JSON entero
@@ -235,25 +277,41 @@ export function useLocalAiRelay(): void {
 				}
 
 				// Los envíos van en serie a propósito: el backend reconstruye la
-				// respuesta en orden de llegada.
+				// respuesta en orden de llegada. La cola conserva ese orden sin hacer
+				// que cada acuse HTTP frene la lectura de tokens del modelo.
 				let pending = '';
+				let resultDelivery = Promise.resolve();
+				let resultDeliveryError: unknown = null;
+				const enqueueResult = (text: string, partial: boolean) => {
+					resultDelivery = resultDelivery.then(async () => {
+						if (resultDeliveryError) return;
+						try {
+							await sendRelayResult(request.requestId, text, partial);
+						} catch (error) {
+							resultDeliveryError = error;
+						}
+					});
+				};
 				for await (const delta of deltas) {
+					if (resultDeliveryError) throw resultDeliveryError;
 					pending += delta;
 					const match = SENTENCE_BOUNDARY.exec(pending);
 					const corte = match ? match.index + match[0].length : -1;
 
 					if (corte > 0) {
-						await sendRelayResult(request.requestId, pending.slice(0, corte), true);
+						enqueueResult(pending.slice(0, corte), true);
 						pending = pending.slice(corte);
 					} else if (pending.length >= MAX_CHUNK_CHARS) {
 						const espacio = pending.lastIndexOf(' ', MAX_CHUNK_CHARS);
 						const hasta = espacio > 0 ? espacio + 1 : MAX_CHUNK_CHARS;
-						await sendRelayResult(request.requestId, pending.slice(0, hasta), true);
+						enqueueResult(pending.slice(0, hasta), true);
 						pending = pending.slice(hasta);
 					}
 				}
 				// El último envío cierra la petición, aunque no quede texto.
-				await sendRelayResult(request.requestId, pending);
+				enqueueResult(pending, false);
+				await resultDelivery;
+				if (resultDeliveryError) throw resultDeliveryError;
 			} catch (error) {
 				const message = error instanceof Error ? error.message : 'Error desconocido';
 				await sendRelayError(request.requestId, 'error.provider-unavailable', message);
@@ -276,10 +334,12 @@ export function useLocalAiRelay(): void {
 				sourceRef.current = source;
 
 				source.addEventListener('ai_request', (event) => {
-					void handleRequest((event as MessageEvent<string>).data);
+					const done = beginConversation();
+					void handleRequest((event as MessageEvent<string>).data).finally(done);
 				});
 				source.addEventListener('ai_task', (event) => {
-					void handleTask((event as MessageEvent<string>).data);
+					const done = beginConversation();
+					void handleTask((event as MessageEvent<string>).data).finally(done);
 				});
 				source.onopen = () => {
 					attemptRef.current = 0;
@@ -301,5 +361,14 @@ export function useLocalAiRelay(): void {
 			if (reconnectRef.current) clearTimeout(reconnectRef.current);
 			close();
 		};
-	}, [isLocal, isLoaded, isSignedIn, getToken, addMessage, reportVoiceError, resetVoiceErrors]);
+	}, [
+		isLocal,
+		localAiMode,
+		isLoaded,
+		isSignedIn,
+		getToken,
+		addMessage,
+		reportVoiceError,
+		resetVoiceErrors,
+	]);
 }

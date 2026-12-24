@@ -15,6 +15,15 @@ export const VRM_IDLE_BONES = [
 	'rightHand',
 ] as const;
 
+export const VRM_RELAXED_ARM_POSE: Partial<Record<VrmIdleBoneName, VrmIdleRotation>> = {
+	leftUpperArm: { x: 0.05, y: 0.02, z: 1.35 },
+	rightUpperArm: { x: 0.05, y: -0.02, z: -1.35 },
+	leftLowerArm: { x: 0.05, y: 0.15, z: 0.05 },
+	rightLowerArm: { x: 0.05, y: -0.15, z: -0.05 },
+	leftHand: { x: 0.02, y: 0, z: 0 },
+	rightHand: { x: 0.02, y: 0, z: 0 },
+};
+
 export type VrmIdleBoneName = (typeof VRM_IDLE_BONES)[number];
 
 export interface VrmIdleSettings {
@@ -41,14 +50,102 @@ export const DEFAULT_VRM_IDLE_SETTINGS: VrmIdleSettings = {
 	smoothSeconds: 0.35,
 };
 
-export const VRM_RELAXED_ARM_POSE: Partial<Record<VrmIdleBoneName, VrmIdleRotation>> = {
-	leftUpperArm: { x: 0.05, y: 0.02, z: 1.35 },
-	rightUpperArm: { x: 0.05, y: -0.02, z: -1.35 },
-	leftLowerArm: { x: 0.05, y: 0.15, z: 0.05 },
-	rightLowerArm: { x: 0.05, y: -0.15, z: -0.05 },
-	leftHand: { x: 0.02, y: 0, z: 0 },
-	rightHand: { x: 0.02, y: 0, z: 0 },
-};
+export const VRM_IDLE_PRESETS = [
+	{
+		id: 'natural',
+		label: 'Natural',
+		description: 'Respiración y balanceo equilibrados.',
+		settings: DEFAULT_VRM_IDLE_SETTINGS,
+	},
+	{
+		id: 'subtle',
+		label: 'Sutil',
+		description: 'Movimiento discreto para escenas tranquilas.',
+		settings: { ...DEFAULT_VRM_IDLE_SETTINGS, breathAmount: 0.55, swayAmount: 0.35, speed: 0.75 },
+	},
+	{
+		id: 'expressive',
+		label: 'Expresivo',
+		description: 'Más movimiento y ritmo para escenas animadas.',
+		settings: { ...DEFAULT_VRM_IDLE_SETTINGS, breathAmount: 1.25, swayAmount: 1.4, speed: 1.15 },
+	},
+] as const;
+
+export interface SavedVrmIdlePreset {
+	id: string;
+	name: string;
+	settings: Pick<VrmIdleSettings, 'breathAmount' | 'swayAmount' | 'speed'>;
+}
+
+const SAVED_VRM_IDLE_PRESETS_KEY = 'sandy_vrm_idle_presets_v1';
+
+export function normalizeSavedVrmIdlePresets(value: unknown): SavedVrmIdlePreset[] {
+	if (!Array.isArray(value)) return [];
+	return value
+		.filter((item): item is SavedVrmIdlePreset => {
+			if (typeof item !== 'object' || item === null) return false;
+			const candidate = item as Partial<SavedVrmIdlePreset>;
+			return (
+				typeof candidate.id === 'string' &&
+				typeof candidate.name === 'string' &&
+				typeof candidate.settings === 'object' &&
+				candidate.settings !== null
+			);
+		})
+		.map((item) => ({
+			id: item.id,
+			name: item.name.trim().slice(0, 28),
+			settings: {
+				breathAmount: clamp(item.settings.breathAmount, 0, 2, 1),
+				swayAmount: clamp(item.settings.swayAmount, 0, 2, 1),
+				speed: clamp(item.settings.speed, 0.25, 2, 1),
+			},
+		}))
+		.filter((item) => item.name.length > 0)
+		.slice(0, 50);
+}
+
+export function getLegacySavedVrmIdlePresets(): SavedVrmIdlePreset[] {
+	if (typeof window === 'undefined') return [];
+	try {
+		return normalizeSavedVrmIdlePresets(
+			JSON.parse(window.localStorage.getItem(SAVED_VRM_IDLE_PRESETS_KEY) ?? '[]'),
+		);
+	} catch {
+		return [];
+	}
+}
+
+export function clearLegacySavedVrmIdlePresets(): void {
+	try {
+		window.localStorage.removeItem(SAVED_VRM_IDLE_PRESETS_KEY);
+	} catch {
+		// Account settings remain authoritative if local storage is unavailable.
+	}
+}
+
+export function upsertVrmIdlePreset(
+	presets: SavedVrmIdlePreset[],
+	name: string,
+	settings: Pick<VrmIdleSettings, 'breathAmount' | 'swayAmount' | 'speed'>,
+): SavedVrmIdlePreset[] | null {
+	const normalizedName = name.trim().slice(0, 28);
+	if (!normalizedName) return null;
+	const existing = presets.find(
+		(preset) => preset.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
+	);
+	if (!existing && presets.length >= 50) return null;
+	const preset: SavedVrmIdlePreset = {
+		id: existing?.id ?? globalThis.crypto?.randomUUID?.() ?? `idle-${Date.now()}`,
+		name: normalizedName,
+		settings: {
+			breathAmount: clamp(settings.breathAmount, 0, 2, 1),
+			swayAmount: clamp(settings.swayAmount, 0, 2, 1),
+			speed: clamp(settings.speed, 0.25, 2, 1),
+		},
+	};
+	return [...presets.filter((item) => item.id !== preset.id), preset];
+}
 
 const clamp = (value: number, min: number, max: number, fallback: number): number =>
 	Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;

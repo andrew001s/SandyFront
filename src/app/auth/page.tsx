@@ -12,7 +12,7 @@ export default function AuthPage() {
 	return (
 		<div className='min-h-screen bg-[radial-gradient(circle_at_top,_rgba(122,92,204,0.16),_transparent_35%),linear-gradient(180deg,_rgba(10,10,12,1),_rgba(17,17,22,1))] px-4 py-10'>
 			<div className='mx-auto flex min-h-[calc(100vh-5rem)] w-full max-w-6xl items-center justify-center'>
-				<div className='grid w-full gap-6 lg:grid-cols-[1.05fr_0.95fr]'>
+				<div data-entrance='sequence' className='grid w-full gap-6 lg:grid-cols-[1.05fr_0.95fr]'>
 					<Card className='border-border/50 bg-card/70 backdrop-blur-xl'>
 						<CardHeader className='space-y-4'>
 							<div className='flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary'>

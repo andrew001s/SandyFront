@@ -34,6 +34,7 @@ export function VrmStudioLipSyncPanel({ onClose }: Props) {
 	const [selectedVoice, setSelectedVoice] = useState<string>(DEFAULT_EDGE_VOICE);
 	const [isProcessing, setIsProcessing] = useState(false);
 	const manualTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const testRequestId = useRef(0);
 
 	useEffect(() => {
 		const stored = getStoredEdgeTtsConfig();
@@ -63,6 +64,7 @@ export function VrmStudioLipSyncPanel({ onClose }: Props) {
 	};
 
 	const handleTestVowels = async () => {
+		const requestId = ++testRequestId.current;
 		try {
 			setIsProcessing(true);
 			stopLipSyncTest();
@@ -77,18 +79,20 @@ export function VrmStudioLipSyncPanel({ onClose }: Props) {
 			} catch {
 				audioBlob = generateVowelTestWav();
 			}
+			if (requestId !== testRequestId.current) return;
 
 			await playLipSyncTest(audioBlob);
 			toast.success('Reproduciendo vocales A - E - I - O - U', { id: 'vrm-lipsync' });
 		} catch {
 			toast.error('Error al reproducir vocales', { id: 'vrm-lipsync' });
 		} finally {
-			setIsProcessing(false);
+			if (requestId === testRequestId.current) setIsProcessing(false);
 		}
 	};
 
 	const handleTestSentence = async () => {
 		const phrase = customText.trim() || '¡Hola! Sandy está hablando con lip sync en tiempo real.';
+		const requestId = ++testRequestId.current;
 		try {
 			setIsProcessing(true);
 			stopLipSyncTest();
@@ -100,17 +104,21 @@ export function VrmStudioLipSyncPanel({ onClose }: Props) {
 			} catch {
 				audioBlob = generateSpeechSentenceWav(phrase);
 			}
+			if (requestId !== testRequestId.current) return;
 
 			await playLipSyncTest(audioBlob);
 			toast.success('Reproduciendo voz con Lip Sync', { id: 'vrm-lipsync' });
 		} catch {
 			toast.error('Error al generar voz', { id: 'vrm-lipsync' });
 		} finally {
-			setIsProcessing(false);
+			if (requestId === testRequestId.current) setIsProcessing(false);
 		}
 	};
 
 	const handleStop = () => {
+		testRequestId.current += 1;
+		setIsProcessing(false);
+		toast.dismiss('vrm-lipsync');
 		stopLipSyncTest();
 		setActiveManualVowel(null);
 		vrmManager.setVowels({ A: 0, I: 0, U: 0, E: 0, O: 0 });
@@ -250,7 +258,7 @@ export function VrmStudioLipSyncPanel({ onClose }: Props) {
 						size='sm'
 						variant='outline'
 						onClick={handleStop}
-						disabled={!isPlaying}
+						disabled={!isPlaying && !isProcessing}
 						className='h-8 gap-1.5 text-xs'
 					>
 						<Square className='size-3 text-destructive' /> Detener

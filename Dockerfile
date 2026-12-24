@@ -3,12 +3,12 @@
 # Multi-stage build con Bun y salida standalone para mínimo consumo de RAM
 # ==============================================================================
 FROM oven/bun:1-alpine AS base
-RUN apk add --no-cache libc6-compat
+RUN apk --no-cache upgrade && apk add --no-cache libc6-compat
 WORKDIR /app
 
 # 1. Dependencias
 FROM base AS deps
-COPY package.json bun.lock* ./
+COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
 # 2. Compilación (Builder)
@@ -19,7 +19,9 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1 \
     NODE_ENV=production
 
-RUN bun run build
+# Next.js copia los archivos de entorno a standalone; no deben salir del builder.
+RUN --mount=type=secret,id=build_env,target=/app/.env.production \
+    bun run build && rm -f .next/standalone/.env .next/standalone/.env.*
 
 # 3. Imagen final de producción (Runner)
 FROM base AS runner

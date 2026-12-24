@@ -12,7 +12,9 @@ import {
 	Tv,
 	User,
 } from 'lucide-react';
+import Image from 'next/image';
 import type { ReactNode } from 'react';
+import { tiktokFaq } from './tiktokFaq';
 
 type Faq = {
 	category: string;
@@ -28,12 +30,17 @@ const faqs: Array<Faq> = [
 		icon: <User size={14} />,
 		question: '¿Necesito experiencia técnica o programar para usarlo?',
 		answer:
-			'No. Conectas tu canal de Twitch, Kick o YouTube con OAuth, configuras tus claves de IA, la voz y el avatar desde la consola web. Todo se opera mediante interfaz visual, sin scripts en terminal ni código.',
+			'No. Conectas Twitch, Kick o YouTube con OAuth, o TikTok LIVE con tu usuario público. Configuras tus claves de IA, la voz y el avatar desde la consola web. Todo se opera mediante interfaz visual, sin scripts en terminal ni código.',
 		details: [
 			'Conexión OAuth con Twitch, Kick o YouTube en un clic',
 			'Panel gráfico para ajustar personalidad, voz y modelo',
 			'No requiere instalaciones de Python ni servidores locales',
 		],
+	},
+	{
+		category: 'TikTok LIVE',
+		icon: <MessageSquare size={14} />,
+		...tiktokFaq,
 	},
 	{
 		category: 'Modelo IA',
@@ -78,7 +85,7 @@ const faqs: Array<Faq> = [
 		answer:
 			'Una cuenta en Sandy Studio, tu proveedor de IA y una clave de Fish Audio para la voz. El avatar se carga en el estudio: imágenes PNG, un paquete Live2D o un archivo VRM. Copia el enlace del overlay para usarlo en OBS.',
 		details: [
-			'Canal en Twitch, Kick o YouTube activo',
+			'Canal de Twitch, Kick, YouTube o TikTok LIVE para leer el chat',
 			'Tu avatar PNGTuber, Live2D o VRM cargado en el navegador',
 			'Micrófono si deseas que Sandy escuche lo que dices en vivo',
 		],
@@ -147,7 +154,7 @@ export function Faq() {
 			</div>
 
 			<div className='mx-auto max-w-3xl px-4 md:px-6'>
-				<Reveal className='mb-12 text-center'>
+				<Reveal className='mb-4 text-center'>
 					<span className='mb-3 inline-flex items-center gap-2 font-mono text-primary text-xs uppercase tracking-wider'>
 						Centro de dudas
 					</span>
@@ -166,7 +173,16 @@ export function Faq() {
 					</p>
 				</Reveal>
 
-				<div className='space-y-2.5'>
+				<Reveal delay={0.15} className='mx-auto mb-3 w-32 sm:w-40'>
+					<Image
+						src='/landing/sandy-questions.webp'
+						alt=''
+						width={490}
+						height={420}
+						className='h-auto w-full'
+					/>
+				</Reveal>
+				<div className='relative space-y-2.5'>
 					{faqs.map((faq, i) => (
 						<FaqItem key={faq.question} faq={faq} index={i} />
 					))}
