@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.2.9](https://github.com/andrew001s/SandyFront/compare/76658f8...v0.2.9) (2026-12-24)
+
+* TikTok LIVE (beta): vinculación de canales públicos, respuestas por voz y reacciones a regalos, combos y eventos sociales.
+* Chat flotante con filtros para Twitch, TikTok, Kick y YouTube.
+* Seguimiento facial local, calibración y ajustes de personalidad y memoria.
+* Recorrido inicial personalizado, animaciones y comparación de Sandy Free y Plus en la portada.
+
 ### [0.2.8](https://github.com/andrew001s/SandyFront/compare/v0.2.7...v0.2.8) (2026-12-01)
 
 

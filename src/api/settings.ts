@@ -20,7 +20,14 @@ export type MemoryOptions = {
 	pending?: boolean;
 	event?: boolean;
 };
+export type SocialRule = { enabled: boolean; cooldown: number; prompt: string };
+export type SocialSettings = {
+	follow: SocialRule;
+	share: SocialRule;
+	like: SocialRule & { milestone: number };
+};
 export type SettingsPayload = {
+	tiktok_social?: SocialSettings;
 	long_memory?: MemoryOptions;
 	twitch_channel?: string;
 	twitch_client_id?: string;

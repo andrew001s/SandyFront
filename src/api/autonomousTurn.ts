@@ -40,6 +40,7 @@ export function createAutonomousTurn(
 			ownsAudio = true;
 			try {
 				await speakTextStream(singleChunkStream(text), {
+					priority: 1,
 					signal,
 					fish: { apiKey: settings.fish_audio_key ?? '', voiceId: settings.voice_id ?? '' },
 				});

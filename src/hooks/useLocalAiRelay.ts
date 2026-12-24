@@ -172,6 +172,7 @@ export function useLocalAiRelay(): void {
 				if (canVoice) {
 					resetVoiceErrors();
 					texto = await speakTextStream(deltas, {
+						priority: taskKind === 'voice' ? 10 : taskKind === 'reaction' ? 8 : 6,
 						provider: ttsProvider,
 						fish: { apiKey, voiceId },
 						onTextComplete: (_text, durationMs) => {

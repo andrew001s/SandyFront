@@ -17,7 +17,11 @@ import {
 } from './onboardingSteps';
 import { submitOnboardingSettings } from './onboardingSubmit';
 import { onboardingStepError } from './onboardingValidation';
-import { OnboardingDraftProvider, usePreviewRestart } from './useOnboardingDraft';
+import {
+	OnboardingDraftProvider,
+	useOnboardingDraft,
+	usePreviewRestart,
+} from './useOnboardingDraft';
 import { StepMotionContext, useStepMotion } from './useStepMotion';
 
 export function OnboardingShell() {
@@ -45,7 +49,18 @@ function OnboardingShellContent() {
 	const stepIndex = Math.max(0, stepOrder.indexOf(stepId as (typeof stepOrder)[number]));
 	const isCompleted = stepId === 'completed';
 	const isWelcome = stepId === 'welcome';
-	const busy = loading.isAnyLoading || isPersisting;
+	const { channelState } = useOnboardingDraft();
+	const channelBusy = stepId === 'connections' && channelState === 'busy';
+	const channelDirty = stepId === 'connections' && channelState === 'dirty';
+	const busy = loading.isAnyLoading || isPersisting || channelBusy;
+	const [warnPending, setWarnPending] = useState(false);
+	useEffect(() => {
+		if (!channelDirty) setWarnPending(false);
+	}, [channelDirty]);
+	const message =
+		warnPending && channelDirty
+			? 'El canal de TikTok está pendiente. Pulsa «Vincular» para guardarlo o «Decidir después» para continuar sin aplicar el cambio.'
+			: error;
 	const count = stepOrder.length - 1;
 	const progress = Math.round((stepIndex / count) * 100);
 	const following = stepOrder[stepIndex + 1];
@@ -56,12 +71,16 @@ function OnboardingShellContent() {
 		window.scrollTo(0, 0);
 	}, [stepId]);
 	useEffect(() => {
-		if (error) alertRef.current?.focus();
-	}, [error]);
+		if (message) alertRef.current?.focus();
+	}, [message]);
 
 	const save = useCallback(
 		async (action: 'next' | 'later' | 'skip') => {
-			if (locked.current || !state) return;
+			if (locked.current || !state || channelBusy) return;
+			if (channelDirty && action !== 'skip') {
+				setWarnPending(true);
+				return;
+			}
 			const validation =
 				action === 'next'
 					? onboardingStepError(String(stepId), state.context.flowData ?? {})
@@ -93,7 +112,20 @@ function OnboardingShellContent() {
 				setIsPersisting(false);
 			}
 		},
-		[transition, preview, state, stepId, getToken, userId, next, path, following, goToStep],
+		[
+			transition,
+			preview,
+			state,
+			stepId,
+			getToken,
+			userId,
+			next,
+			path,
+			following,
+			goToStep,
+			channelBusy,
+			channelDirty,
+		],
 	);
 
 	if (!state || loading.isHydrating)
@@ -189,14 +221,14 @@ function OnboardingShellContent() {
 								</div>
 							)}
 						</fieldset>
-						{error && (
+						{message && (
 							<div
 								ref={alertRef}
 								role='alert'
 								tabIndex={-1}
 								className='mx-5 mb-5 rounded-lg border border-destructive/50 p-4 text-foreground text-sm leading-relaxed focus-visible:outline-2 focus-visible:outline-ring sm:mx-8'
 							>
-								{error}
+								{message}
 							</div>
 						)}
 						{!isWelcome && !isCompleted && (

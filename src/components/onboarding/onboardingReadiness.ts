@@ -15,6 +15,29 @@ export function voiceSignature(data: OnboardingFlowData) {
 	return fingerprint.toString(16);
 }
 
+function chatSummary(data: OnboardingFlowData) {
+	const channels = [
+		['Twitch', data.twitchConnected],
+		['Kick', data.kickConnected],
+		['YouTube', data.youtubeConnected],
+	] as const;
+	if (data.tiktokLinked === undefined && channels.every(([, connected]) => connected === undefined))
+		return 'Sin conexión comprobada';
+	return [
+		...channels.map(
+			([label, connected]) =>
+				`${label} · ${connected ? 'Conectado' : connected === false ? 'Sin conectar' : 'Sin comprobar'}`,
+		),
+		`TikTok LIVE · ${
+			data.tiktokLinked
+				? 'Canal vinculado'
+				: data.tiktokLinked === false
+					? 'Sin vincular'
+					: 'Sin comprobar'
+		}`,
+	].join('\n');
+}
+
 export function onboardingReadiness(data: OnboardingFlowData) {
 	const ai =
 		data.aiProvider === 'local'
@@ -63,10 +86,7 @@ export function onboardingReadiness(data: OnboardingFlowData) {
 		{
 			step: 'connections',
 			label: 'Chat del directo',
-			status:
-				data.twitchConnected || data.kickConnected || data.youtubeConnected
-					? 'Conexión detectada en este recorrido'
-					: 'Sin conexión comprobada',
+			status: chatSummary(data),
 		},
 	];
 	if (data.path === 'avatar')

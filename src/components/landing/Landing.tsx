@@ -10,6 +10,7 @@ const Marquee = dynamic(() => import('@/components/landing/Marquee').then((m) =>
 	ssr: false,
 });
 const Features = dynamic(() => import('@/components/landing/Features').then((m) => m.Features));
+const TikTokLive = dynamic(() => import('./TikTokLive').then((m) => m.TikTokLive));
 const HowItWorks = dynamic(() =>
 	import('@/components/landing/HowItWorks').then((m) => m.HowItWorks),
 );
@@ -33,6 +34,7 @@ export function Landing() {
 				<Hero />
 				<Marquee />
 				<Features />
+				<TikTokLive />
 				<HowItWorks />
 				<SandyPlus />
 				<Faq />

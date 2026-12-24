@@ -11,6 +11,7 @@ export type OnboardingFlowData = {
 	twitchConnected?: boolean;
 	kickConnected?: boolean;
 	youtubeConnected?: boolean;
+	tiktokLinked?: boolean;
 	uiTheme?: 'light' | 'dark';
 	aiProvider?: AiProvider;
 	geminiApiKey?: string;

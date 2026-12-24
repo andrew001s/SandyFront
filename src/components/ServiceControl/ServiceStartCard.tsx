@@ -28,7 +28,6 @@ import posthog from 'posthog-js';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ThinkingOrb } from 'thinking-orbs';
-
 export function ServiceStartCard() {
 	const router = useRouter();
 	const { setStatus } = useStatus();
@@ -52,7 +51,8 @@ export function ServiceStartCard() {
 		? Boolean(
 				serviceStatus.platforms.twitch?.connected ||
 					serviceStatus.platforms.kick?.connected ||
-					serviceStatus.platforms.youtube?.connected,
+					serviceStatus.platforms.youtube?.connected ||
+					serviceStatus.platforms.tiktok?.connected,
 			)
 		: hasLoadedStatus
 			? false
@@ -170,7 +170,7 @@ export function ServiceStartCard() {
 		: isPreparingLocalAi
 			? 'Los servicios están bloqueados mientras se descarga y carga el modelo local en este dispositivo.'
 			: isConfigured === false
-				? 'Conecta al menos una cuenta (Twitch, Kick o YouTube) para iniciar.'
+				? 'Conecta al menos una cuenta para iniciar.'
 				: isStatusUnknown
 					? 'No se pudo consultar el estado. Reintentando...'
 					: active

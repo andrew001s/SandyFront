@@ -8,7 +8,7 @@ import { ArrowRight, Mic, Smile, Sparkle, Star, Tv } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { BsMoonStarsFill } from 'react-icons/bs';
-import { SiKick, SiTwitch, SiYoutube } from 'react-icons/si';
+import { SiKick, SiTiktok, SiTwitch, SiYoutube } from 'react-icons/si';
 
 type ChatLine = {
 	user?: string;
@@ -218,6 +218,7 @@ const integrations = [
 	{ name: 'Twitch', icon: <SiTwitch size={13} className='text-[#9146FF]' /> },
 	{ name: 'Kick', icon: <SiKick size={13} className='text-[#53FC18]' /> },
 	{ name: 'YouTube', icon: <SiYoutube size={13} className='text-[#FF0000]' /> },
+	{ name: 'TikTok LIVE · Beta', icon: <SiTiktok size={13} /> },
 	{ name: 'PNGTuber y Live2D', icon: null },
 	{ name: 'VRM en el navegador', icon: null },
 ];
@@ -269,8 +270,8 @@ export function Hero() {
 						className='mt-6 max-w-xl font-sans text-base text-muted-foreground leading-relaxed sm:text-lg'
 					>
 						Carga tu PNGTuber, Live2D o VRM en Sandy Studio. Dale voz, elige qué emociones puede
-						usar y conversa con el chat de Twitch, Kick y YouTube. Prepara tu escena y llévala a
-						OBS.
+						usar y conversa con el chat de Twitch, Kick, YouTube y TikTok LIVE. Prepara tu escena y
+						llévala a OBS.
 					</motion.p>
 
 					<motion.div
@@ -295,7 +296,7 @@ export function Hero() {
 						className='mt-10'
 					>
 						<p className='mb-2.5 font-mono text-[11px] text-muted-foreground uppercase tracking-wider'>
-							Compatibilidad verificada
+							Plataformas y formatos
 						</p>
 						<div className='flex flex-wrap gap-2'>
 							{integrations.map(({ name, icon }) => (

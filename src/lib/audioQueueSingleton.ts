@@ -12,9 +12,19 @@ export type LipSyncHandler =
 	| LipSyncHandlerObject
 	| ((audioBlob: Blob, clock?: LipSyncClock) => Promise<void> | void);
 
+type TikTokReaction = { kind: 'social' | 'support'; createdAt: number };
+
 export class AudioQueueManager {
 	private static instance: AudioQueueManager;
-	private queue: { blob: Blob; url: string; caption?: string; onStarted?: () => void }[] = [];
+	private discarded = new WeakSet<TikTokReaction>();
+	private queue: {
+		reaction?: TikTokReaction;
+		priority: number;
+		blob: Blob;
+		url: string;
+		caption?: string;
+		onStarted?: () => void;
+	}[] = [];
 	private isPlaying = false;
 	private playbackGeneration = 0;
 	private audioElement: HTMLAudioElement | null = null;
@@ -240,16 +250,45 @@ export class AudioQueueManager {
 		caption?: string,
 		sessionSignal?: AbortSignal,
 		onStarted?: () => void,
+		priority = 6,
+		reaction?: TikTokReaction,
 	) {
-		if (sessionSignal?.aborted) return;
+		if (sessionSignal?.aborted || (reaction && this.discarded.has(reaction))) return;
 		const audioUrl = URL.createObjectURL(audioBlob);
-		this.queue.push({ blob: audioBlob, url: audioUrl, caption, onStarted });
+		const item = { reaction, blob: audioBlob, url: audioUrl, caption, onStarted, priority };
+		// La voz en curso ya salió de la cola. Mantener el orden entre prioridades iguales.
+		const before = this.queue.findIndex((pending) => pending.priority < priority);
+		if (before < 0) this.queue.push(item);
+		else this.queue.splice(before, 0, item);
+		if (reaction) this.trimTikTok();
 		if (!this.isPlaying) {
 			await this.playNext();
 		}
 	}
 
+	private trimTikTok() {
+		const now = performance.now();
+		const pending = new Set<TikTokReaction>();
+		this.queue = this.queue.filter(({ reaction, url }) => {
+			if (!reaction) return true;
+			if (reaction.kind !== 'social' || now - reaction.createdAt <= 30000) {
+				pending.add(reaction);
+				if (pending.size <= 5) return true;
+			}
+			URL.revokeObjectURL(url);
+			this.discarded.add(reaction);
+			return false;
+		});
+	}
 	private async playNext() {
+		if (!this.isPlaying && this.queue.length) {
+			this.trimTikTok();
+			if (!this.queue.length) {
+				speechCaptionManager.clear();
+				this.notifyStateChange();
+				return;
+			}
+		}
 		if (this.queue.length > 0 && !this.isPlaying && this.audioElement) {
 			const generation = this.playbackGeneration;
 			this.isPlaying = true;

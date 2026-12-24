@@ -12,7 +12,7 @@ const steps = [
 		icon: <Radio size={18} />,
 		title: 'Conecta tu canal',
 		description:
-			'Inicia sesión con OAuth y vincula tu canal de Twitch, Kick o YouTube con un solo clic para escuchar el chat.',
+			'Para TikTok LIVE, escribe tu usuario público. Para Twitch, Kick o YouTube, autoriza el acceso con OAuth.',
 	},
 	{
 		number: '02',

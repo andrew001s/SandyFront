@@ -7,7 +7,7 @@ export const metadataBase = new URL(siteUrl);
 
 export const sharedSiteName = 'Sandy Studio';
 export const sharedDescription =
-	'Sandy Studio es la plataforma para crear tu VTuber con IA gratis para Twitch, Kick y YouTube: conversa con tu chat en tiempo real, responde con voz natural y sincroniza tu avatar en PNGTuber, Live2D o VRM en el navegador.';
+	'Sandy Studio es la plataforma para crear tu VTuber con IA gratis para TikTok LIVE, Twitch, Kick y YouTube: conversa con tu chat en tiempo real, responde con voz natural y sincroniza tu avatar en PNGTuber, Live2D o VRM en el navegador.';
 
 export const sharedKeywords = [
 	'vtuber con ia',

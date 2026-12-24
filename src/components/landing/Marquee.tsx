@@ -4,6 +4,7 @@ const items = [
 	'Chat de Twitch',
 	'Chat de Kick',
 	'Chat de YouTube',
+	'TikTok LIVE · Beta',
 	'Reconocimiento de voz Azure',
 	'PNGTuber y Live2D',
 	'VRM en el navegador',

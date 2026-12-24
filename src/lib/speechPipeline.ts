@@ -15,6 +15,8 @@ import {
 } from '@/lib/tts-provider';
 
 export type SpeechPipelineOptions = {
+	priority?: number;
+	tiktokReaction?: 'social' | 'support';
 	fastVoiceStart?: boolean;
 	provider?: TtsProvider;
 	fish?: FishAudioConfig;
@@ -120,6 +122,10 @@ export async function speakTextStream(
 	);
 	const queue = AudioQueueManager.getInstance();
 	const sessionSignal = queue.beginSpeechSession();
+	// Todos los fragmentos de una reacción comparten el mismo cupo.
+	const reaction = options.tiktokReaction
+		? { kind: options.tiktokReaction, createdAt: performance.now() }
+		: undefined;
 	const sessionController = new AbortController();
 	const abortSession = () => sessionController.abort();
 	if (signal?.aborted || sessionSignal.aborted) abortSession();
@@ -182,11 +188,18 @@ export async function speakTextStream(
 			if (pipelineSignal.aborted) return;
 			const blob = await synthesis;
 			if (blob && blob.size > 0 && !pipelineSignal.aborted) {
-				await queue.addToQueue(blob, cleanSegmentForSpeech(segment), sessionSignal, () => {
-					if (firstAudioReported) return;
-					firstAudioReported = true;
-					onFirstAudioStarted?.();
-				});
+				await queue.addToQueue(
+					blob,
+					cleanSegmentForSpeech(segment),
+					sessionSignal,
+					() => {
+						if (firstAudioReported) return;
+						firstAudioReported = true;
+						onFirstAudioStarted?.();
+					},
+					options.priority,
+					reaction,
+				);
 			}
 		});
 	};

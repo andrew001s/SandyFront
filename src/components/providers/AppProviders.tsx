@@ -67,7 +67,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
 					>
 						<StatusProvider>
 							<StatusProviderBot>
-								<MessagesProvider>
+								<MessagesProvider key={user?.id}>
 									<GlobalAudioPlayer />
 									<CloseTourOnLeave />
 									{children}

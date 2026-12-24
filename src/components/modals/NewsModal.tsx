@@ -2,13 +2,13 @@
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { ArrowRight, Box, X } from 'lucide-react';
+import { ArrowRight, Radio, X } from 'lucide-react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 
 export const SANDY_NEWS_STORAGE_KEY = 'sandy_news_last_seen_version';
-export const CURRENT_NEWS_VERSION = '0.2.8';
+export const CURRENT_NEWS_VERSION = '0.2.9';
 export const OPEN_NEWS_MODAL_EVENT = 'open-sandy-news-modal';
 
 export const openNewsModal = () => {
@@ -37,9 +37,9 @@ export function NewsModal({
 		}
 	}, []);
 
-	const handleGoToAvatar = useCallback(() => {
+	const handleGoToConnections = useCallback(() => {
 		handleClose();
-		router.push('/avatar');
+		router.push('/conexiones');
 	}, [handleClose, router]);
 
 	useEffect(() => {
@@ -91,12 +91,12 @@ export function NewsModal({
 					</button>
 					<div className='relative h-44 w-full overflow-hidden sm:h-56'>
 						<Image
-							src='/news/livliv-studio-banner.webp'
-							alt='Avatar 2D animado en un estudio de streaming con controles para moverlo y ajustar el zoom'
+							src='/landing/sandy-tiktok.webp'
+							alt='Sandy en TikTok LIVE'
 							fill
 							priority
 							sizes='(max-width: 640px) 92vw, 460px'
-							className='pointer-events-none select-none object-cover object-center'
+							className='pointer-events-none select-none object-contain object-center'
 						/>
 						<span className='absolute top-4 left-4 rounded-full border border-white/20 bg-[#0E1022] px-3 py-1.5 font-mono text-white text-xs'>
 							v{CURRENT_NEWS_VERSION}
@@ -105,42 +105,44 @@ export function NewsModal({
 					<div className='-mt-5 relative mx-3 mb-3 rounded-[26px] bg-[#fbfbff] p-5 text-slate-800 sm:p-6'>
 						<div className='space-y-2 border-slate-200 border-b pb-4'>
 							<DialogTitle className='font-bold font-display text-slate-900 text-xl leading-tight sm:text-2xl'>
-								Más opciones para tu avatar 2D
+								TikTok LIVE llega a Sandy Studio
 							</DialogTitle>
 							<DialogDescription className='text-slate-600 text-sm'>
-								Carga modelos LivLiv y ajusta su posición desde el estudio.
+								Vincula tu canal público sin contraseña. En esta beta, tu avatar puede responder al
+								chat por voz y reaccionar a regalos, combos y nuevos seguidores.
 							</DialogDescription>
 						</div>
 						<ul className='my-4 space-y-4 text-slate-700 text-sm leading-relaxed'>
 							<li>
-								<p className='font-semibold text-slate-900'>Ahora también puedes usar LivLiv</p>
+								<p className='font-semibold text-slate-900'>Un chat para tus cuatro canales</p>
 								<p>
-									Carga un archivo{' '}
-									<code className='rounded bg-slate-100 px-1 font-mono text-xs'>.livliv</code> para
-									usar el reproductor LivLiv. Los archivos{' '}
-									<code className='rounded bg-slate-100 px-1 font-mono text-xs'>.zip</code> siguen
-									cargándose con Live2D.
+									Abre el chat en Avatar y arrástralo donde quieras. Lee todos los mensajes juntos o
+									filtra por Twitch, TikTok, Kick o YouTube.
 								</p>
 							</li>
 							<li>
-								<p className='font-semibold text-slate-900'>Mueve y acerca tu modelo</p>
+								<p className='font-semibold text-slate-900'>Más control sobre tu avatar</p>
 								<p>
-									Arrástralo para cambiar su posición y usa la rueda del ratón para ajustar el zoom.
+									Calibra el seguimiento facial en tu dispositivo y ajusta la personalidad y la
+									memoria de tu avatar en Configuración.
 								</p>
 							</li>
 							<li>
-								<p className='font-semibold text-slate-900'>Sincronizado con OBS</p>
-								<p>El modelo, la posición y la escala se reflejan en el overlay 2D.</p>
+								<p className='font-semibold text-slate-900'>Primeros pasos guiados</p>
+								<p>
+									El nuevo recorrido te ayuda a elegir voz y conectar tus canales sin interrumpirte
+									con avisos de novedades.
+								</p>
 							</li>
 						</ul>
 						<div className='flex flex-wrap gap-2'>
 							<Button
 								type='button'
-								onClick={handleGoToAvatar}
+								onClick={handleGoToConnections}
 								className='min-h-11 flex-1 gap-2 rounded-xl bg-violet-600 text-white hover:bg-violet-700 focus-visible:ring-violet-600 focus-visible:ring-offset-2 focus-visible:ring-offset-white'
 							>
-								<Box aria-hidden className='size-4' />
-								<span>Abrir estudio</span>
+								<Radio aria-hidden className='size-4' />
+								<span>Conectar TikTok</span>
 								<ArrowRight aria-hidden className='size-4' />
 							</Button>
 						</div>

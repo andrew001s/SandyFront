@@ -1,12 +1,13 @@
 'use client';
 
+import { CardConnectionTikTok } from '@/components/CardConnections/CardConnectionTikTok';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { KickAuthProvider, useKickAuthContext } from '@/context/KickAuthContext';
 import { TwitchAuthProvider, useTwitchAuthContext } from '@/context/TwitchAuthContext';
 import { YoutubeAuthProvider, useYoutubeAuthContext } from '@/context/YoutubeAuthContext';
 import { type ReactNode, useEffect } from 'react';
-import { SiKick, SiTwitch, SiYoutube } from 'react-icons/si';
+import { SiKick, SiTiktok, SiTwitch, SiYoutube } from 'react-icons/si';
 import type { OnboardingFlowData } from './onboarding.types';
 import { useOnboardingDraft, usePreviewRestart } from './useOnboardingDraft';
 
@@ -124,6 +125,32 @@ function YoutubeTile() {
 		/>
 	);
 }
+function TikTokTile() {
+	const { data, update, setChannelState } = useOnboardingDraft();
+	useEffect(() => () => setChannelState('ready'), [setChannelState]);
+	return (
+		<div data-motion-row className='border-border border-b py-4'>
+			<div className='flex items-center gap-3'>
+				<span className='grid size-10 place-items-center rounded-lg bg-muted'>
+					<SiTiktok className='size-5' role='img' aria-label='TikTok' />
+				</span>
+				<h2 className='font-semibold text-sm'>TikTok LIVE</h2>
+				<span className='rounded bg-primary/10 px-2 py-0.5 font-medium text-primary text-xs'>
+					Beta
+				</span>
+			</div>
+			<div className='mt-3 sm:ml-[3.25rem]'>
+				<CardConnectionTikTok
+					onboarding
+					onStateChange={setChannelState}
+					onLinkedChange={(linked) => {
+						if (data.tiktokLinked !== linked) void update({ tiktokLinked: linked });
+					}}
+				/>
+			</div>
+		</div>
+	);
+}
 function PreviewConnections() {
 	const { data, update } = useOnboardingDraft();
 	return (
@@ -136,6 +163,7 @@ function PreviewConnections() {
 					['Twitch', 'twitchConnected', SiTwitch],
 					['Kick', 'kickConnected', SiKick],
 					['YouTube', 'youtubeConnected', SiYoutube],
+					['TikTok LIVE · Beta', 'tiktokLinked', SiTiktok],
 				] as const
 			).map(([title, key, Icon]) => (
 				<ConnectionTile
@@ -164,9 +192,10 @@ export function OnboardingConnectionsRow() {
 			<YoutubeAuthProvider>
 				<YoutubeTile />
 			</YoutubeAuthProvider>
+			<TikTokTile />
 			<p className='pt-4 text-muted-foreground text-sm leading-relaxed'>
-				Vincular una cuenta abre la autorización de esa plataforma. Conecta solo las que quieras
-				usar; podrás añadir o quitar canales desde Conexiones.
+				Twitch, Kick y YouTube abren una autorización. Puedes dejar este paso para después y
+				gestionar tus canales en Conexiones.
 			</p>
 		</div>
 	);

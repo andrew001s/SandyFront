@@ -17,7 +17,14 @@ import {
 } from 'lucide-react';
 import Image from 'next/image';
 import type { ReactNode } from 'react';
-import { SiGooglegemini, SiKick, SiOpenrouter, SiTwitch, SiYoutube } from 'react-icons/si';
+import {
+	SiGooglegemini,
+	SiKick,
+	SiOpenrouter,
+	SiTiktok,
+	SiTwitch,
+	SiYoutube,
+} from 'react-icons/si';
 
 function ChatMock() {
 	const messages = [
@@ -30,6 +37,7 @@ function ChatMock() {
 		<div className='relative overflow-hidden rounded-lg border border-border bg-background/80 shadow-inner'>
 			<div className='flex items-center justify-between border-border border-b bg-card/90 px-3 py-2'>
 				<div className='flex items-center gap-2 font-mono text-foreground text-xs'>
+					<SiTiktok size={12} />
 					<SiTwitch size={12} className='text-[#9146FF]' />
 					<SiKick size={12} className='text-[#53FC18]' />
 					<SiYoutube size={12} className='text-[#FF0000]' />
@@ -162,6 +170,12 @@ function AudioMock() {
 
 function PlatformMock() {
 	const platforms = [
+		{
+			icon: <SiTiktok size={14} />,
+			name: 'TikTok LIVE',
+			color: 'currentColor',
+			method: '@usuario',
+		},
 		{ icon: <SiTwitch size={14} />, name: 'Twitch IRC', color: '#9146FF' },
 		{ icon: <SiKick size={14} />, name: 'Kick Pusher', color: '#53FC18' },
 		{ icon: <SiYoutube size={14} />, name: 'YouTube Live', color: '#FF0000' },
@@ -191,7 +205,7 @@ function PlatformMock() {
 						</div>
 						<span className='flex items-center gap-1 font-mono text-[10px] text-emerald-400'>
 							<Check size={11} />
-							<span>OAuth</span>
+							<span>{p.method ?? 'OAuth'}</span>
 						</span>
 					</div>
 				))}
@@ -271,7 +285,7 @@ const features: Feature[] = [
 	{
 		title: 'Chat en vivo con IA',
 		description:
-			'Sandy lee los chats de Twitch, Kick y YouTube simultáneamente y responde con contexto de tu stream, moderando y conversando con los viewers.',
+			'Sandy reúne los chats de Twitch, Kick, YouTube y TikTok LIVE en el estudio. Filtra los mensajes por plataforma sin interrumpir las respuestas de tu VTuber.',
 		mockup: <ChatMock />,
 		span: 'lg:col-span-4',
 	},
@@ -299,7 +313,7 @@ const features: Feature[] = [
 	{
 		title: 'Plataformas de streaming',
 		description:
-			'Conecta tu canal mediante OAuth seguro y sin instalaciones complicadas. Lee eventos de donaciones, subs y chat en directo.',
+			'Vincula TikTok LIVE con tu usuario público. Para Twitch, Kick y YouTube, autoriza el acceso desde cada plataforma.',
 		mockup: <PlatformMock />,
 		span: 'lg:col-span-2',
 	},

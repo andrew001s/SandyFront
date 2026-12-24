@@ -1,0 +1,74 @@
+@media (prefers-reduced-motion: no-preference) {
+	.follow {
+		animation: welcome 500ms ease-out;
+	}
+	.share {
+		animation: send 500ms ease-out;
+	}
+}
+@keyframes welcome {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+	65% {
+		transform: translateY(-2px);
+	}
+}
+@keyframes send {
+	from {
+		opacity: 0;
+		transform: translate(-6px, 4px);
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.like {
+		animation: beat 500ms ease-out;
+	}
+	.bar {
+		transform-origin: left;
+		animation: fillGoal 500ms ease-out;
+	}
+}
+@keyframes beat {
+	40% {
+		transform: scale(1.14);
+	}
+}
+@keyframes fillGoal {
+	from {
+		transform: scaleX(0);
+	}
+}
+.dots {
+	display: inline-flex;
+	gap: 4px;
+}
+.dots i {
+	width: 4px;
+	height: 4px;
+	border-radius: 50%;
+	background: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.dots i {
+		animation: pulse 1.2s ease-in-out infinite;
+	}
+	.dots i:nth-child(2) {
+		animation-delay: 150ms;
+	}
+	.dots i:nth-child(3) {
+		animation-delay: 300ms;
+	}
+}
+@keyframes pulse {
+	0%,
+	65%,
+	100% {
+		opacity: 0.5;
+	}
+	32% {
+		transform: translateY(-3px);
+	}
+}

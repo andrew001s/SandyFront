@@ -63,7 +63,15 @@ export function CompletedStep() {
 						>
 							<div className='min-w-0'>
 								<dt className='font-semibold text-sm'>{row.label}</dt>
-								<dd className='mt-1 text-muted-foreground text-sm leading-relaxed'>{row.status}</dd>
+								<dd className='mt-1 text-muted-foreground text-sm leading-relaxed'>
+									{row.step === 'connections'
+										? row.status.split('\n').map((line) => (
+												<span className='block' key={line}>
+													{line}
+												</span>
+											))
+										: row.status}
+								</dd>
 							</div>
 							<Button
 								type='button'

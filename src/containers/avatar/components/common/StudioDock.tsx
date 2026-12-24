@@ -1,8 +1,11 @@
 'use client';
 
+import { FloatingChat } from '@/components/Chat/FloatingChat';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useLatestViewerId } from '@/context/MessagesContext';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useServiceStatus } from '@/hooks/useServiceStatus';
+
 import {
 	Box,
 	Camera,
@@ -10,6 +13,7 @@ import {
 	EyeOff,
 	type LucideIcon,
 	Maximize2,
+	MessagesSquare,
 	Mic,
 	Minimize2,
 	Palette,
@@ -24,6 +28,7 @@ import {
 	Zap,
 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
+import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 
 export type StudioAvatarMode = 'vrm' | 'pngtuber' | 'live2d';
@@ -77,6 +82,21 @@ function DockTooltip({
 	);
 }
 
+function ChatActivity({ open }: { open: boolean }) {
+	const latest = useLatestViewerId();
+	const [seen, setSeen] = useState<string>();
+	useEffect(() => {
+		if (open) setSeen(latest);
+	}, [latest, open]);
+	if (open || !latest || latest === seen) return null;
+	return (
+		<span
+			role='img'
+			aria-label='Mensajes nuevos'
+			className='absolute top-1 right-1 size-2 rounded-full bg-primary motion-safe:animate-pulse'
+		/>
+	);
+}
 export function StudioDock({
 	mode,
 	activeTool,
@@ -93,6 +113,7 @@ export function StudioDock({
 	serviceControlsOnly = false,
 	showManualExpressions = true,
 }: StudioDockProps) {
+	const [chatOpen, setChatOpen] = useState(false);
 	const { serviceStatus } = useServiceStatus();
 	const isMobile = useMediaQuery('(max-width: 767px)');
 	const side = isMobile ? 'top' : position === 'left' ? 'right' : 'left';
@@ -165,166 +186,182 @@ export function StudioDock({
 			</div>
 		);
 	return (
-		<div
-			id='studio-tour-dock'
-			data-entrance='fade'
-			className={`pointer-events-auto absolute ${posClass} z-30 flex min-h-0 select-none items-center gap-1 rounded-2xl border border-border/80 bg-background p-1.5 shadow-lg md:h-fit md:max-h-[calc(100%-2rem)] md:w-[4.25rem] md:flex-col ${className}`}
-		>
-			<div className='flex shrink-0 items-center gap-1 md:w-full md:flex-col'>
-				{(
-					[
-						{
-							id: 'services',
-							label: 'Servicio de emisión',
-							icon: Power,
-							tourId: 'studio-tour-services',
-						},
-						{
-							id: 'microphone',
-							label: 'Hablar con la VTuber',
-							icon: Mic,
-							tourId: 'studio-tour-voice',
-						},
-					] as const
-				).map((tool) => (
-					<DockTooltip key={tool.id} label={tool.label} side={side}>
-						<button
-							id={tool.tourId}
-							type='button'
-							aria-label={tool.label}
-							aria-pressed={activeTool === tool.id}
-							onClick={() => toggle(tool.id)}
-							className={buttonClass(activeTool === tool.id)}
-						>
-							<tool.icon className='size-4.5' />
-							{tool.id === 'services' && serviceStatus?.running && (
-								<span
-									aria-hidden='true'
-									className={`absolute top-1 right-1 size-2 rounded-full ${tool.id === 'services' ? 'bg-emerald-400' : 'bg-secondary'}`}
-								/>
-							)}
-						</button>
-					</DockTooltip>
-				))}
-				{isSpeechActive && (
-					<DockTooltip label='Detener voz y vaciar la cola' side={side}>
-						<button
-							aria-label='Detener voz'
-							className={`${buttonClass(false)} border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive`}
-							onClick={() => onStopSpeech?.()}
-							type='button'
-						>
-							<Square aria-hidden='true' className='size-4' fill='currentColor' />
-						</button>
-					</DockTooltip>
-				)}
-			</div>
-			{!serviceControlsOnly && mode !== 'pngtuber' && (
-				<DockTooltip label='Seguimiento facial local' side={side}>
-					<button
-						type='button'
-						aria-label='Seguimiento facial local'
-						aria-pressed={activeTool === 'tracking'}
-						onClick={() => toggle('tracking')}
-						className={buttonClass(activeTool === 'tracking')}
-					>
-						<ScanFace className='size-4.5' />
-					</button>
-				</DockTooltip>
-			)}
-			<div className='flex min-h-0 min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-contain [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin] md:w-full md:flex-auto md:flex-col md:overflow-y-auto md:overflow-x-hidden [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar]:size-1'>
-				{groups
-					.filter((group) => !serviceControlsOnly || group.tourId === 'studio-tour-controls')
-					.map((group) => (
-						<DropdownMenu.Root key={group.label} modal={false}>
-							<DockTooltip label={group.label} side={side}>
-								<DropdownMenu.Trigger asChild>
-									<button
-										id={group.tourId}
-										type='button'
-										aria-label={group.label}
-										className={buttonClass(
-											group.tools.some((tool) => activeTool === tool.id) ||
-												(group.label === 'Avatar' && activeTool === 'emotions'),
-										)}
-									>
-										<group.icon className='size-4.5' />
-										{group.indicator && (
-											<span
-												aria-hidden='true'
-												className={`absolute top-1 right-1 size-2 rounded-full ${group.indicator}`}
-											/>
-										)}
-									</button>
-								</DropdownMenu.Trigger>
-							</DockTooltip>
-							<DropdownMenu.Portal>
-								<DropdownMenu.Content
-									side={side}
-									sideOffset={12}
-									collisionPadding={12}
-									className='z-50 min-w-52 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg'
-								>
-									<DropdownMenu.Label className='px-3 py-2 font-semibold text-sm'>
-										{group.label}
-									</DropdownMenu.Label>
-									{group.tools
-										.filter((tool) => !serviceControlsOnly || tool.id === 'features')
-										.map((tool) => (
-											<DropdownMenu.Item
-												key={tool.id}
-												onSelect={() => toggle(tool.id)}
-												className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm outline-none focus:bg-muted ${activeTool === tool.id ? 'bg-primary/10 text-primary' : ''}`}
-											>
-												<tool.icon className='size-4' />
-												<span>{tool.label}</span>
-											</DropdownMenu.Item>
-										))}
-								</DropdownMenu.Content>
-							</DropdownMenu.Portal>
-						</DropdownMenu.Root>
+		<>
+			<FloatingChat open={chatOpen} side={position ?? 'left'} onClose={() => setChatOpen(false)} />
+			<div
+				id='studio-tour-dock'
+				data-entrance='fade'
+				className={`pointer-events-auto absolute ${posClass} z-30 flex min-h-0 select-none items-center gap-1 rounded-2xl border border-border/80 bg-background p-1.5 shadow-lg md:h-fit md:max-h-[calc(100%-2rem)] md:w-[4.25rem] md:flex-col ${className}`}
+			>
+				<div className='flex shrink-0 items-center gap-1 md:w-full md:flex-col'>
+					{(
+						[
+							{
+								id: 'services',
+								label: 'Servicio de emisión',
+								icon: Power,
+								tourId: 'studio-tour-services',
+							},
+							{
+								id: 'microphone',
+								label: 'Hablar con la VTuber',
+								icon: Mic,
+								tourId: 'studio-tour-voice',
+							},
+						] as const
+					).map((tool) => (
+						<DockTooltip key={tool.id} label={tool.label} side={side}>
+							<button
+								id={tool.tourId}
+								type='button'
+								aria-label={tool.label}
+								aria-pressed={activeTool === tool.id}
+								onClick={() => toggle(tool.id)}
+								className={buttonClass(activeTool === tool.id)}
+							>
+								<tool.icon className='size-4.5' />
+								{tool.id === 'services' && serviceStatus?.running && (
+									<span
+										aria-hidden='true'
+										className={`absolute top-1 right-1 size-2 rounded-full ${tool.id === 'services' ? 'bg-emerald-400' : 'bg-secondary'}`}
+									/>
+								)}
+							</button>
+						</DockTooltip>
 					))}
-				{!serviceControlsOnly && (
-					<DockTooltip label='Reacciones automáticas' side={side}>
+					{isSpeechActive && (
+						<DockTooltip label='Detener voz y vaciar la cola' side={side}>
+							<button
+								aria-label='Detener voz'
+								className={`${buttonClass(false)} border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive`}
+								onClick={() => onStopSpeech?.()}
+								type='button'
+							>
+								<Square aria-hidden='true' className='size-4' fill='currentColor' />
+							</button>
+						</DockTooltip>
+					)}
+				</div>
+				{!serviceControlsOnly && mode !== 'pngtuber' && (
+					<DockTooltip label='Seguimiento facial local' side={side}>
 						<button
-							id='studio-tour-reactions'
 							type='button'
-							onClick={() => toggle('automaticReactions')}
-							aria-label='Reacciones automáticas'
-							aria-pressed={activeTool === 'automaticReactions'}
-							className={buttonClass(activeTool === 'automaticReactions')}
+							aria-label='Seguimiento facial local'
+							aria-pressed={activeTool === 'tracking'}
+							onClick={() => toggle('tracking')}
+							className={buttonClass(activeTool === 'tracking')}
 						>
-							<Sparkles className='size-4.5' />
+							<ScanFace className='size-4.5' />
 						</button>
 					</DockTooltip>
 				)}
-			</div>
-			<div className='h-6 w-px shrink-0 bg-border/70 md:h-px md:w-6' />
-			<div className='flex shrink-0 items-center gap-1 md:flex-col'>
-				<DockTooltip
-					label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
-					side={side}
-				>
-					<button
-						type='button'
-						onClick={onToggleFullscreen}
-						aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
-						className={buttonClass(isFullscreen)}
+				<div className='flex min-h-0 min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-contain [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin] md:w-full md:flex-auto md:flex-col md:overflow-y-auto md:overflow-x-hidden [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar]:size-1'>
+					<DockTooltip label='Chat unificado' side={side}>
+						<button
+							type='button'
+							aria-label='Chat unificado'
+							aria-pressed={chatOpen}
+							aria-controls={chatOpen ? 'studio-chat' : undefined}
+							onClick={() => setChatOpen((open) => !open)}
+							className={buttonClass(chatOpen)}
+						>
+							<MessagesSquare className='size-4.5' />
+							<ChatActivity open={chatOpen} />
+						</button>
+					</DockTooltip>
+					{groups
+						.filter((group) => !serviceControlsOnly || group.tourId === 'studio-tour-controls')
+						.map((group) => (
+							<DropdownMenu.Root key={group.label} modal={false}>
+								<DockTooltip label={group.label} side={side}>
+									<DropdownMenu.Trigger asChild>
+										<button
+											id={group.tourId}
+											type='button'
+											aria-label={group.label}
+											className={buttonClass(
+												group.tools.some((tool) => activeTool === tool.id) ||
+													(group.label === 'Avatar' && activeTool === 'emotions'),
+											)}
+										>
+											<group.icon className='size-4.5' />
+											{group.indicator && (
+												<span
+													aria-hidden='true'
+													className={`absolute top-1 right-1 size-2 rounded-full ${group.indicator}`}
+												/>
+											)}
+										</button>
+									</DropdownMenu.Trigger>
+								</DockTooltip>
+								<DropdownMenu.Portal>
+									<DropdownMenu.Content
+										side={side}
+										sideOffset={12}
+										collisionPadding={12}
+										className='z-50 min-w-52 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg'
+									>
+										<DropdownMenu.Label className='px-3 py-2 font-semibold text-sm'>
+											{group.label}
+										</DropdownMenu.Label>
+										{group.tools
+											.filter((tool) => !serviceControlsOnly || tool.id === 'features')
+											.map((tool) => (
+												<DropdownMenu.Item
+													key={tool.id}
+													onSelect={() => toggle(tool.id)}
+													className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm outline-none focus:bg-muted ${activeTool === tool.id ? 'bg-primary/10 text-primary' : ''}`}
+												>
+													<tool.icon className='size-4' />
+													<span>{tool.label}</span>
+												</DropdownMenu.Item>
+											))}
+									</DropdownMenu.Content>
+								</DropdownMenu.Portal>
+							</DropdownMenu.Root>
+						))}
+					{!serviceControlsOnly && (
+						<DockTooltip label='Reacciones automáticas' side={side}>
+							<button
+								id='studio-tour-reactions'
+								type='button'
+								onClick={() => toggle('automaticReactions')}
+								aria-label='Reacciones automáticas'
+								aria-pressed={activeTool === 'automaticReactions'}
+								className={buttonClass(activeTool === 'automaticReactions')}
+							>
+								<Sparkles className='size-4.5' />
+							</button>
+						</DockTooltip>
+					)}
+				</div>
+				<div className='h-6 w-px shrink-0 bg-border/70 md:h-px md:w-6' />
+				<div className='flex shrink-0 items-center gap-1 md:flex-col'>
+					<DockTooltip
+						label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+						side={side}
 					>
-						{isFullscreen ? <Minimize2 className='size-4' /> : <Maximize2 className='size-4' />}
-					</button>
-				</DockTooltip>
-				<DockTooltip label='Ocultar interfaz gráfica' side={side}>
-					<button
-						type='button'
-						onClick={onToggleHud}
-						aria-label='Ocultar interfaz gráfica'
-						className={buttonClass(false)}
-					>
-						<EyeOff className='size-4' />
-					</button>
-				</DockTooltip>
+						<button
+							type='button'
+							onClick={onToggleFullscreen}
+							aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+							className={buttonClass(isFullscreen)}
+						>
+							{isFullscreen ? <Minimize2 className='size-4' /> : <Maximize2 className='size-4' />}
+						</button>
+					</DockTooltip>
+					<DockTooltip label='Ocultar interfaz gráfica' side={side}>
+						<button
+							type='button'
+							onClick={onToggleHud}
+							aria-label='Ocultar interfaz gráfica'
+							className={buttonClass(false)}
+						>
+							<EyeOff className='size-4' />
+						</button>
+					</DockTooltip>
+				</div>
 			</div>
-		</div>
+		</>
 	);
 }
