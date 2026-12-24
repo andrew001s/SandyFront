@@ -6,7 +6,7 @@ const api = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), delete: vi.fn() }));
 vi.mock('@/api/backendClient', () => ({ backendClient: api }));
 
 beforeEach(() => {
-	vi.clearAllMocks();
+	vi.resetAllMocks();
 	api.get.mockResolvedValue({ data: { username: null } });
 });
 
@@ -113,4 +113,30 @@ test('TT10 20 inicia desde el estudio solo con TikTok', async () => {
 	render(<ServiceStartCard />);
 	fireEvent.click(screen.getByRole('button', { name: 'Iniciar servicios' }));
 	await waitFor(() => expect(api.get).toHaveBeenCalledWith('/start', { params: { bot: false } }));
+});
+
+test('solicita la foto después de vincular sin bloquear el canal si falla', async () => {
+	api.get
+		.mockResolvedValueOnce({ data: { username: null } })
+		.mockRejectedValueOnce(new Error('offline'));
+	api.put.mockResolvedValueOnce({ data: { username: 'demo' } });
+	render(<CardConnectionTikTok />);
+	await save('demo');
+	await waitFor(() => expect(api.get).toHaveBeenCalledWith('/tiktok/avatar'));
+	expect(screen.getByText('@demo')).toBeVisible();
+	expect(screen.getByRole('button', { name: 'Desvincular' })).toBeEnabled();
+});
+
+test('indica la vinculación y mantiene el skeleton hasta resolver la foto', async () => {
+	const link = Promise.withResolvers<{ data: { username: string } }>();
+	const photo = Promise.withResolvers<{ data: { username: string; avatar_url: null } }>();
+	api.get.mockResolvedValueOnce({ data: { username: null } }).mockReturnValueOnce(photo.promise);
+	api.put.mockReturnValueOnce(link.promise);
+	render(<CardConnectionTikTok />);
+	await save('demo');
+	expect(screen.getByRole('button', { name: 'Vinculando…' })).toBeDisabled();
+	link.resolve({ data: { username: 'demo' } });
+	expect(await screen.findByLabelText('Cargando foto de TikTok')).toBeVisible();
+	photo.resolve({ data: { username: 'demo', avatar_url: null } });
+	await waitFor(() => expect(screen.queryByLabelText('Cargando foto de TikTok')).toBeNull());
 });

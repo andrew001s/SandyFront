@@ -55,6 +55,117 @@ export const SocialConnectionCard = ({
 	statusPrefix,
 }: SocialConnectionCardProps) => {
 	return (
+		<ConnectionFrame
+			connected={connected}
+			name={
+				connected ? name : (fallbackTitle ?? (isPrincipal ? 'Cuenta de Emisión' : 'Cuenta de Bot'))
+			}
+			statusLabel={connected ? statusLabel : 'No autenticado'}
+			statusPrefix={statusPrefix}
+			badge={connected ? 'ONLINE' : 'DESCONECTADO'}
+			avatar={
+				<Avatar
+					className={cn(
+						'size-12 shrink-0 rounded-xl border border-border shadow-xs',
+						avatarClassName,
+					)}
+				>
+					{avatarSrc ? (
+						<>
+							<AvatarImage
+								src={avatarSrc}
+								alt={avatarAlt}
+								referrerPolicy='no-referrer'
+								className='size-full object-cover'
+							/>
+							<AvatarFallback className='rounded-xl bg-background'>
+								<Image
+									src={fallbackSrc}
+									alt='Default Icon'
+									width={48}
+									height={48}
+									className='size-full object-cover p-1'
+								/>
+							</AvatarFallback>
+						</>
+					) : connected ? (
+						<AvatarFallback className='rounded-xl bg-background'>
+							<Image
+								src={fallbackSrc}
+								alt='Default Icon'
+								width={48}
+								height={48}
+								className='size-full object-cover p-1'
+							/>
+						</AvatarFallback>
+					) : (
+						<AvatarFallback className='rounded-xl bg-background'>
+							{platformIcon ?? (
+								<Image
+									src={fallbackSrc}
+									alt='Default Icon'
+									width={48}
+									height={48}
+									className='size-full object-cover p-1'
+								/>
+							)}
+						</AvatarFallback>
+					)}
+				</Avatar>
+			}
+		>
+			{!connected ? (
+				<Button
+					onClick={() => void onConnect()}
+					disabled={isLoading || connectDisabled}
+					className='h-9 w-full rounded-lg bg-primary font-sans font-semibold text-primary-foreground text-xs shadow-xs transition-all hover:bg-primary/90'
+				>
+					{isLoading ? (
+						<div className='flex items-center justify-center gap-2'>
+							<span>Conectando</span>
+							<ClipLoader color='currentColor' size={14} />
+						</div>
+					) : (
+						<span>{connectLabel}</span>
+					)}
+				</Button>
+			) : (
+				<>
+					<Button
+						onClick={() => void onDisconnect()}
+						disabled={isBusy}
+						variant='outline'
+						className='h-9 w-full rounded-lg border-border font-medium font-sans text-muted-foreground text-xs hover:bg-muted/50 hover:text-foreground'
+					>
+						{isBusy ? (
+							<div className='flex items-center justify-center gap-2'>
+								<span>Procesando</span>
+								<ClipLoader color='currentColor' size={14} />
+							</div>
+						) : (
+							<span>{disconnectLabel}</span>
+						)}
+					</Button>
+					{children}
+				</>
+			)}
+		</ConnectionFrame>
+	);
+};
+
+export function ConnectionFrame({
+	connected,
+	name,
+	statusLabel,
+	statusPrefix,
+	badge,
+	avatar,
+	children,
+}: Pick<
+	SocialConnectionCardProps,
+	'connected' | 'name' | 'statusLabel' | 'statusPrefix' | 'children'
+> & { badge: string; avatar: ReactNode }) {
+	return (
 		<div
 			className={cn(
 				'relative flex h-full flex-col justify-between overflow-hidden rounded-xl border p-4 shadow-xs transition-all duration-200 sm:p-4.5',
@@ -67,62 +178,13 @@ export const SocialConnectionCard = ({
 			</div>
 
 			<div>
-				<div className='flex items-start justify-between gap-3'>
-					<div className='flex items-center gap-3'>
-						<Avatar
-							className={cn(
-								'size-12 shrink-0 rounded-xl border border-border shadow-xs',
-								avatarClassName,
-							)}
-						>
-							{avatarSrc ? (
-								<>
-									<AvatarImage
-										src={avatarSrc}
-										alt={avatarAlt}
-										referrerPolicy='no-referrer'
-										className='size-full object-cover'
-									/>
-									<AvatarFallback className='rounded-xl bg-background'>
-										<Image
-											src={fallbackSrc}
-											alt='Default Icon'
-											width={48}
-											height={48}
-											className='size-full object-cover p-1'
-										/>
-									</AvatarFallback>
-								</>
-							) : connected ? (
-								<AvatarFallback className='rounded-xl bg-background'>
-									<Image
-										src={fallbackSrc}
-										alt='Default Icon'
-										width={48}
-										height={48}
-										className='size-full object-cover p-1'
-									/>
-								</AvatarFallback>
-							) : (
-								<AvatarFallback className='rounded-xl bg-background'>
-									{platformIcon ?? (
-										<Image
-											src={fallbackSrc}
-											alt='Default Icon'
-											width={48}
-											height={48}
-											className='size-full object-cover p-1'
-										/>
-									)}
-								</AvatarFallback>
-							)}
-						</Avatar>
+				<div className='flex flex-wrap items-start justify-between gap-3'>
+					<div className='flex min-w-0 items-center gap-3'>
+						{avatar}
 
 						<div className='min-w-0 flex-1'>
 							<h3 className='truncate font-display font-semibold text-foreground text-sm sm:text-base'>
-								{connected
-									? name
-									: (fallbackTitle ?? (isPrincipal ? 'Cuenta de Emisión' : 'Cuenta de Bot'))}
+								{name}
 							</h3>
 							<div className='mt-0.5 flex items-center gap-1.5'>
 								<span
@@ -138,7 +200,7 @@ export const SocialConnectionCard = ({
 											connected ? 'font-medium text-emerald-400' : 'text-muted-foreground',
 										)}
 									>
-										{connected ? statusLabel : 'No autenticado'}
+										{statusLabel}
 									</span>
 								</span>
 							</div>
@@ -153,48 +215,12 @@ export const SocialConnectionCard = ({
 								: 'border-border bg-background text-muted-foreground',
 						)}
 					>
-						{connected ? 'ONLINE' : 'DESCONECTADO'}
+						{badge}
 					</span>
 				</div>
 			</div>
 
-			<div className='mt-4 space-y-2.5'>
-				{!connected ? (
-					<Button
-						onClick={() => void onConnect()}
-						disabled={isLoading || connectDisabled}
-						className='h-9 w-full rounded-lg bg-primary font-sans font-semibold text-primary-foreground text-xs shadow-xs transition-all hover:bg-primary/90'
-					>
-						{isLoading ? (
-							<div className='flex items-center justify-center gap-2'>
-								<span>Conectando</span>
-								<ClipLoader color='currentColor' size={14} />
-							</div>
-						) : (
-							<span>{connectLabel}</span>
-						)}
-					</Button>
-				) : (
-					<>
-						<Button
-							onClick={() => void onDisconnect()}
-							disabled={isBusy}
-							variant='outline'
-							className='h-9 w-full rounded-lg border-border font-medium font-sans text-muted-foreground text-xs hover:bg-muted/50 hover:text-foreground'
-						>
-							{isBusy ? (
-								<div className='flex items-center justify-center gap-2'>
-									<span>Procesando</span>
-									<ClipLoader color='currentColor' size={14} />
-								</div>
-							) : (
-								<span>{disconnectLabel}</span>
-							)}
-						</Button>
-						{children}
-					</>
-				)}
-			</div>
+			<div className='mt-4 space-y-2.5'>{children}</div>
 		</div>
 	);
-};
+}

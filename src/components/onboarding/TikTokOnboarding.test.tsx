@@ -141,7 +141,7 @@ it('09 canal sin emisión', async () => {
 it('10 impide doble envío', async () => {
 	api.put.mockReturnValueOnce(new Promise(() => undefined));
 	await link();
-	fireEvent.click(screen.getByText('Vincular'));
+	fireEvent.click(screen.getByText('Vinculando…'));
 	expect(api.put).toHaveBeenCalledOnce();
 });
 

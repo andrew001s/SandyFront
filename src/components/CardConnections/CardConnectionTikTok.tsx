@@ -2,10 +2,58 @@
 
 import { backendClient } from '@/api/backendClient';
 import { TikTokStatus } from '@/components/ServiceControl/TikTokStatus';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useServiceStatus } from '@/hooks/useServiceStatus';
+import { LoaderCircle } from 'lucide-react';
 import { useEffect, useLayoutEffect, useState } from 'react';
+import { SiTiktok } from 'react-icons/si';
+
+import { ConnectionFrame } from './SocialConnectionCard';
+function ChannelAvatar({ name }: { name: string }) {
+	const [url, setUrl] = useState<string | null>();
+	useEffect(() => {
+		let active = true;
+		async function load() {
+			try {
+				const { data } = await backendClient.get('/tiktok/avatar');
+				if (active) setUrl(data?.username === name && data.avatar_url ? data.avatar_url : null);
+			} catch {
+				if (active) setUrl(null);
+			}
+		}
+		void load();
+		return () => {
+			active = false;
+		};
+	}, [name]);
+	return (
+		<Avatar className='size-12 rounded-xl border border-border shadow-xs'>
+			<AvatarImage
+				src={url ?? undefined}
+				onLoadingStatusChange={(status) => {
+					if (status === 'error' && url) setUrl(null);
+				}}
+				alt={`Foto de @${name}`}
+				referrerPolicy='no-referrer'
+				className='object-cover'
+			/>
+			<AvatarFallback className='rounded-xl bg-background'>
+				{url === null ? (
+					<SiTiktok aria-hidden size={18} />
+				) : (
+					<Skeleton
+						role='status'
+						aria-label='Cargando foto de TikTok'
+						className='size-full rounded-xl'
+					/>
+				)}
+			</AvatarFallback>
+		</Avatar>
+	);
+}
 
 const invalidUsername =
 	'Usuario de TikTok inválido. Usa hasta 24 letras, números, puntos o guiones bajos, sin punto final.';
@@ -128,23 +176,35 @@ export function CardConnectionTikTok({
 	);
 	if (name && !editing)
 		return (
-			<div className='flex flex-wrap items-center gap-3 text-sm'>
-				<span className='text-muted-foreground'>Vinculado</span>
-				<p className='mr-auto break-all font-medium'>@{name}</p>
-				<Button
-					variant='outline'
-					disabled={busy}
-					onClick={() => {
-						setError('');
-						setDraft(name);
-						setEditing(true);
-					}}
-				>
-					Cambiar
-				</Button>
-				<Button variant='ghost' disabled={busy} onClick={() => void save(true)}>
-					Desvincular
-				</Button>
+			<ConnectionFrame
+				connected
+				name={`@${name}`}
+				statusLabel='Vinculado'
+				badge='TikTok LIVE'
+				avatar={<ChannelAvatar key={name} name={name} />}
+			>
+				<div className='grid grid-cols-2 gap-2'>
+					<Button
+						variant='outline'
+						className='h-9 w-full rounded-lg text-muted-foreground text-xs'
+						disabled={busy}
+						onClick={() => {
+							setError('');
+							setDraft(name);
+							setEditing(true);
+						}}
+					>
+						Cambiar
+					</Button>
+					<Button
+						variant='outline'
+						className='h-9 w-full rounded-lg text-muted-foreground text-xs'
+						disabled={busy}
+						onClick={() => void save(true)}
+					>
+						Desvincular
+					</Button>
+				</div>
 				{onboarding && !serviceStatus?.tiktok_supervision && (
 					<p className='w-full text-muted-foreground'>
 						Cuando inicies los servicios, Sandy buscará tu directo automáticamente.
@@ -156,7 +216,7 @@ export function CardConnectionTikTok({
 					</div>
 				)}
 				{alert}
-			</div>
+			</ConnectionFrame>
 		);
 
 	if (onboarding && !expanded && !editing)
@@ -177,7 +237,7 @@ export function CardConnectionTikTok({
 				{alert}
 			</div>
 		);
-	return (
+	const form = (
 		<form
 			className='motion-safe:fade-in motion-safe:slide-in-from-top-1 space-y-3 text-sm motion-safe:animate-in motion-safe:duration-500'
 			onSubmit={(e) => {
@@ -185,13 +245,15 @@ export function CardConnectionTikTok({
 				void save();
 			}}
 		>
-			<p>
-				{editing
-					? 'Al cambiar de canal se detendrá la conexión anterior.'
-					: onboarding
-						? 'Escribe el nombre de tu canal público. No necesitas estar en directo.'
-						: 'Sin vincular'}
-			</p>
+			{(editing || onboarding) && (
+				<p>
+					{editing
+						? 'Al cambiar de canal se detendrá la conexión anterior.'
+						: onboarding
+							? 'Escribe el nombre de tu canal público. No necesitas estar en directo.'
+							: null}
+				</p>
+			)}
 			<label htmlFor='tiktok-channel' className='block'>
 				Usuario de TikTok
 				<Input
@@ -204,7 +266,22 @@ export function CardConnectionTikTok({
 					required
 				/>
 			</label>
-			<Button disabled={busy || !draft.trim()}>Vincular</Button>
+			<Button
+				className={
+					editing || onboarding ? undefined : 'h-9 w-full rounded-lg font-semibold text-xs'
+				}
+				disabled={busy || !draft.trim()}
+				aria-busy={busy}
+			>
+				{busy ? (
+					<>
+						<LoaderCircle aria-hidden className='size-4 motion-safe:animate-spin' />
+						Vinculando…
+					</>
+				) : (
+					'Vincular'
+				)}
+			</Button>
 			{(editing || onboarding) && (
 				<Button
 					type='button'
@@ -222,5 +299,21 @@ export function CardConnectionTikTok({
 			)}
 			{alert}
 		</form>
+	);
+	if (onboarding) return form;
+	return (
+		<ConnectionFrame
+			connected={Boolean(name)}
+			name={name ? `@${name}` : 'Canal de emisión'}
+			statusLabel={name ? 'Vinculado' : 'Sin vincular'}
+			badge={name ? 'TikTok LIVE' : 'Desconectado'}
+			avatar={
+				<div className='flex size-12 shrink-0 items-center justify-center rounded-xl border border-border bg-background shadow-xs'>
+					<SiTiktok aria-hidden size={20} />
+				</div>
+			}
+		>
+			{form}
+		</ConnectionFrame>
 	);
 }

@@ -114,24 +114,24 @@ export function NewsModal({
 						</div>
 						<ul className='my-4 space-y-4 text-slate-700 text-sm leading-relaxed'>
 							<li>
-								<p className='font-semibold text-slate-900'>Un chat para tus cuatro canales</p>
+								<p className='font-semibold text-slate-900'>Rostro, manos y voz en 3D</p>
 								<p>
-									Abre el chat en Avatar y arrástralo donde quieras. Lee todos los mensajes juntos o
-									filtra por Twitch, TikTok, Kick o YouTube.
+									Tu avatar 3D sigue tus expresiones y los movimientos de tus brazos y manos con la
+									cámara. Al hablar, sincroniza los labios con la voz.
 								</p>
 							</li>
 							<li>
-								<p className='font-semibold text-slate-900'>Más control sobre tu avatar</p>
+								<p className='font-semibold text-slate-900'>Una IA que recuerda tus preferencias</p>
 								<p>
-									Calibra el seguimiento facial en tu dispositivo y ajusta la personalidad y la
-									memoria de tu avatar en Configuración.
+									Activa la memoria para que tu avatar tenga en cuenta tus gustos y retome temas de
+									conversaciones anteriores.
 								</p>
 							</li>
 							<li>
-								<p className='font-semibold text-slate-900'>Primeros pasos guiados</p>
+								<p className='font-semibold text-slate-900'>Respuestas de voz más rápidas</p>
 								<p>
-									El nuevo recorrido te ayuda a elegir voz y conectar tus canales sin interrumpirte
-									con avisos de novedades.
+									Con IA local en WebGPU, tu avatar puede empezar a hablar antes de que la IA
+									termine de generar la respuesta.
 								</p>
 							</li>
 						</ul>
